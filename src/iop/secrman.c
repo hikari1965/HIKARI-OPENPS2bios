@@ -159,7 +159,7 @@ static void SecrResetAuthCard(int port, int slot, int cnum) {
 }
 
 static int ret_zero(void) { return 0; }
-static struct { uint32_t magic, next; uint16_t version, mode; char name[8] __attribute__((nonstring));
+static struct { uint32_t magic, next; uint16_t version, mode; char name[8] OB_NONSTRING;
                 uint32_t f[22]; } secrman = {OB_IRX_EXPORT_MAGIC, 0, 0x0103, 0, "secrman", {0}};
 #define FN(p) ((uint32_t)(uintptr_t)(p))
 void ob_iop_secrman_init(void) {

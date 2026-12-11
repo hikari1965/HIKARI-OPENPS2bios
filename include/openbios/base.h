@@ -4,6 +4,17 @@
 #include <stdint.h>
 #include <stddef.h>
 
+/* Marks a char array that need not be NUL-terminated (IRX library names).
+ * Older Clang releases do not know the attribute, so it is optional. */
+#if defined(__has_attribute)
+#if __has_attribute(nonstring)
+#define OB_NONSTRING __attribute__((nonstring))
+#endif
+#endif
+#ifndef OB_NONSTRING
+#define OB_NONSTRING
+#endif
+
 enum ob_error {
     OB_OK = 0, OB_EINVAL = -1, OB_EBOUNDS = -2, OB_EFORMAT = -3,
     OB_ENOTFOUND = -4, OB_ENOSYS = -5, OB_ENOSPC = -6,

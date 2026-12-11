@@ -9,7 +9,7 @@
 int ob_iop_register_builtin(struct ob_irx_exports *exports, uint32_t count);
 
 #define LIBRARY(var, text, major, minor, size) \
-    static struct { uint32_t magic, next; uint16_t version, mode; char name[8] __attribute__((nonstring)); \
+    static struct { uint32_t magic, next; uint16_t version, mode; char name[8] OB_NONSTRING; \
                     uint32_t f[size + 1]; } var = { \
         OB_IRX_EXPORT_MAGIC, 0, (major) << 8 | (minor), 0, text, {0}}
 #define FN(p) ((uint32_t)(uintptr_t)(p))

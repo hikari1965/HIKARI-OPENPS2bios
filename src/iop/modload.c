@@ -115,7 +115,7 @@ static int SetModuleFlags(int id, int flag) {
 }
 static int ret_zero(void) { return 0; }
 
-static struct { uint32_t magic, next; uint16_t version, mode; char name[8] __attribute__((nonstring));
+static struct { uint32_t magic, next; uint16_t version, mode; char name[8] OB_NONSTRING;
                 uint32_t f[33]; } modload = {OB_IRX_EXPORT_MAGIC, 0, 0x0107, 0, "modload", {0}};
 #define FN(p) ((uint32_t)(uintptr_t)(p))
 void ob_iop_modload_init(void) {

@@ -508,7 +508,7 @@ void ob_io_share_drivers(int (*add_drv)(struct ob_iop_device *d)) {
 }
 
 /* ---- ioman exports ---- */
-static struct { uint32_t magic, next; uint16_t version, mode; char name[8] __attribute__((nonstring));
+static struct { uint32_t magic, next; uint16_t version, mode; char name[8] OB_NONSTRING;
                 uint32_t f[36]; } ioman = {OB_IRX_EXPORT_MAGIC, 0, 0x0104, 0, "ioman", {0}};
 #define FN(p) ((uint32_t)(uintptr_t)(p))
 void ob_iop_ioman_init(void) {

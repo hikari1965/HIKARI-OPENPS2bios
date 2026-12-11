@@ -547,7 +547,7 @@ static int sceSifIsSending(void) { return (REG32(0xbf801528u) & 0x01000000u) != 
 static int ret_zero(void) { return 0; }
 #define LIBRARY(var, text, size) \
     static struct { uint32_t magic, next; uint16_t version, mode; \
-                    char name[8] __attribute__((nonstring)); uint32_t f[size + 1]; } var = { \
+                    char name[8] OB_NONSTRING; uint32_t f[size + 1]; } var = { \
         OB_IRX_EXPORT_MAGIC, 0, 0x0101, 0, text, {0}}
 #define FN(p) ((uint32_t)(uintptr_t)(p))
 LIBRARY(sifman, "sifman", 36);
