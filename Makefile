@@ -68,10 +68,26 @@ $(BUILD)/osdsys.elf: $(OSD_OBJ) osd/osd.ld
 $(BUILD)/%.bin: $(BUILD)/%.elf
 	$(OBJCOPY) -O binary $< $@
 
-$(BUILD)/$(NAME).bin: $(BUILD)/reset.bin $(BUILD)/ee.bin $(BUILD)/iop.bin $(BUILD)/osdsys.elf tools/rompack.py
+# ps2sdk drivers that games load from rom0: (see third_party/ps2sdk/README.md).
+# ROM name = file in third_party/ps2sdk/irx.
+DRIVERS := SIO2MAN=sio2man XSIO2MAN=sio2man PADMAN=padman-1300 XPADMAN=padman \
+           MCMAN=mcman-1300 MCSERV=mcserv-1300 XMCMAN=mcman XMCSERV=mcserv \
+           XMTAPMAN=mtapman-1400 LIBSD=libsd
+DRIVER_DIR := third_party/ps2sdk/irx
+DRIVER_FILES := $(sort $(foreach d,$(DRIVERS),$(DRIVER_DIR)/$(lastword $(subst =, ,$(d))).irx))
+
+# Every function a bundled driver imports must be exported by the IOP kernel.
+$(BUILD)/imports.ok: $(DRIVER_FILES) $(filter src/iop/%.c,$(IOP_SRC)) tools/check_imports.py
+	@mkdir -p $(@D)
+	$(PYTHON) tools/check_imports.py src $(DRIVER_FILES)
+	@touch $@
+
+$(BUILD)/$(NAME).bin: $(BUILD)/reset.bin $(BUILD)/ee.bin $(BUILD)/iop.bin $(BUILD)/osdsys.elf \
+                      $(BUILD)/imports.ok tools/rompack.py
 	$(PYTHON) tools/rompack.py --reset $(BUILD)/reset.bin --output $@ \
 	  --module EELOAD=$(BUILD)/ee.bin --module IOPBOOT=$(BUILD)/iop.bin \
-	  --module OSDSYS=$(BUILD)/osdsys.elf
+	  --module OSDSYS=$(BUILD)/osdsys.elf \
+	  $(foreach d,$(DRIVERS),--module $(firstword $(subst =, ,$(d)))=$(DRIVER_DIR)/$(lastword $(subst =, ,$(d))).irx)
 
 clean:
 	rm -rf $(BUILD)

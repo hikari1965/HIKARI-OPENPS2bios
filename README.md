@@ -1,4 +1,10 @@
-# OpenPS2BIOS
+# OpenPS2BIOS (full-compatibility fork)
+
+> This is a fork of [OpenPS2BIOS](https://github.com/TamaribaEmu/OpenPS2BIOS)
+> aimed at full game compatibility. It adds open controller, memory card and
+> sound drivers from [ps2sdk](https://github.com/ps2dev/ps2sdk) (Academic Free
+> License 2.0) as `rom0:` files, which upstream does not include. See
+> [ROADMAP.md](ROADMAP.md) and [third_party/ps2sdk](third_party/ps2sdk/README.md).
 
 An experimental replacement PlayStation 2 BIOS by Tamariba Devs, developed for
 emulators and tested in PCSX2. It includes an original boot screen and the EE and
@@ -27,6 +33,8 @@ emulator versions.
 - The boot screen only starts PS2 discs. There is no system menu, memory card
   browser or clock and language settings.
 - PlayStation (PS1) discs, audio CDs and DVD video are not supported.
+- Games that load controller, memory card or sound drivers from `rom0:` get
+  the bundled ps2sdk drivers (this fork only).
 - When a game reboots the IOP, the modules it requests are not loaded. Built-in
   replacements provide the services instead. Encrypted (KELF) modules are not
   supported.

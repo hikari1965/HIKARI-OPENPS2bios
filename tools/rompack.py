@@ -16,6 +16,9 @@ ROMVER = b"0007AD20261122"
 ENTRY = struct.Struct("<10sHI")
 RESERVED_NAMES = {"RESET", "ROMDIR", "EXTINFO", "ROMVER"}
 REGION_OFFSET = 0x7FF52
+# Retail ROMs name padding entries "-"; ROMDIR has no offsets, so a filler
+# file is the only way to move the next file to a later address.
+FILLER = "-"
 
 
 def _align(value: int) -> int:
@@ -39,6 +42,22 @@ def _directory_entry(name: str, size: int) -> bytes:
     return ENTRY.pack(encoded + b"\0" * (10 - len(encoded)), 0, size)
 
 
+def _skip_region_byte(reset_size: int, files: list[tuple[str, bytes]]) -> list[tuple[str, bytes]]:
+    """Insert a "-" filler before the first file that would cover REGION_OFFSET,
+    so that file starts just after the region byte."""
+    # files[0] is RESET; ROMDIR lists it, ROMDIR itself, files[1:], one
+    # filler and the terminator.
+    directory_size = (len(files) + 3) * ENTRY.size
+    cursor = _align(reset_size + directory_size)
+    for i, (_, data) in enumerate(files[1:], start=1):
+        end = cursor + len(data)
+        if cursor <= REGION_OFFSET < end:
+            pad = _align(REGION_OFFSET + 1) - cursor
+            return files[:i] + [(FILLER, b"\xff" * pad)] + files[i:]
+        cursor = _align(end)
+    return files
+
+
 def build_rom(reset: bytes, modules: list[tuple[str, bytes]], romver: bytes = ROMVER) -> bytes:
     """Return a 4 MiB ROM image; the unused area is erased (0xFF)."""
     if not reset:
@@ -55,6 +74,7 @@ def build_rom(reset: bytes, modules: list[tuple[str, bytes]], romver: bytes = RO
             raise ValueError(f"duplicate or reserved file name: {name}")
         seen.add(name)
         files.append((name, data))
+    files = _skip_region_byte(len(reset_data), files)
 
     # ROMDIR is the second file. Its size includes one all-zero terminator.
     records = [_directory_entry("RESET", len(reset_data)),
@@ -74,7 +94,7 @@ def build_rom(reset: bytes, modules: list[tuple[str, bytes]], romver: bytes = RO
             raise ValueError(f"ROM contents exceed the 4 MiB image at {name}")
         # Programs read the console region from this fixed ROM byte; it
         # repeats ROMVER's region letter, so no file may cover it.
-        if cursor <= REGION_OFFSET < end:
+        if cursor <= REGION_OFFSET < end and name != FILLER:
             raise ValueError(f"{name} overlaps the region byte at {REGION_OFFSET:#x}")
         rom[cursor:end] = data
         cursor = _align(end)
