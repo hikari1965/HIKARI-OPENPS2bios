@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Builds the ROM on every push and pull request. A tag such as v0.7-hikari.1
-# also publishes the ROM on the Releases page.
+# (pushed, or created with a release on GitHub) attaches the ROM to its release.
 name: Build
 
 on:
@@ -59,7 +59,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            build/HIKARI-OPENPS2bios.bin build/HIKARI-OPENPS2bios.bin.sha256 \
-            --title "HIKARI-OPENPS2bios ${GITHUB_REF_NAME#v}" \
-            --notes "Built from ${GITHUB_SHA}. For emulator use only; see the README for setup and credits."
+          files="build/HIKARI-OPENPS2bios.bin build/HIKARI-OPENPS2bios.bin.sha256"
+          # A release made on GitHub's website creates the tag first; then the
+          # ROM is attached to it. Otherwise the release is created here.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" $files --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" $files \
+              --title "HIKARI-OPENPS2bios ${GITHUB_REF_NAME#v}" \
+              --notes "Built from ${GITHUB_SHA}. For emulator use only; see the README for setup and credits."
+          fi
