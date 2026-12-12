@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: MIT
+# Builds the ROM on every push and pull request. A tag such as v0.7-hikari.1
+# also publishes the ROM on the Releases page.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  LLVM_VERSION: 23.1.7
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache LLVM
+        id: llvm-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/llvm
+          key: llvm-${{ env.LLVM_VERSION }}-linux-x64
+
+      - name: Install LLVM
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/llvm
+          curl -fsSL "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_VERSION}/LLVM-${LLVM_VERSION}-Linux-X64.tar.xz" \
+            | tar -xJ -C ~/llvm --strip-components=1
+
+      - name: Check the bundled drivers
+        run: cd third_party/ps2sdk/irx && sha256sum -c ../SHA256SUMS
+
+      - name: Build
+        run: |
+          export PATH="$HOME/llvm/bin:$PATH"
+          clang --version | head -1
+          make -j"$(nproc)"
+          cd build && sha256sum HIKARI-OPENPS2bios.bin | tee HIKARI-OPENPS2bios.bin.sha256
+
+      - name: Upload ROM
+        uses: actions/upload-artifact@v4
+        with:
+          name: HIKARI-OPENPS2bios
+          path: |
+            build/HIKARI-OPENPS2bios.bin
+            build/HIKARI-OPENPS2bios.bin.sha256
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            build/HIKARI-OPENPS2bios.bin build/HIKARI-OPENPS2bios.bin.sha256 \
+            --title "HIKARI-OPENPS2bios ${GITHUB_REF_NAME#v}" \
+            --notes "Built from ${GITHUB_SHA}. For emulator use only; see the README for setup and credits."
