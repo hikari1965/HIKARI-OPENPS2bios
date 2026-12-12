@@ -6,9 +6,9 @@
 # to use whatever is on PATH.
 
 NAME := hikari-bios
-VERSION := 0.3
+VERSION := 0.4
 # ROMVER: version digits, region (A = USA), console type (C = retail), date.
-ROMVER_VERSION := 0030
+ROMVER_VERSION := 0040
 REGION := A
 ROMVER := $(ROMVER_VERSION)$(REGION)C$(shell date +%Y%m%d)
 
@@ -28,14 +28,30 @@ CFLAGS := --target=mipsel-none-elf -mabi=32 -mno-abicalls -fno-pic \
           -Wall -Wextra -Werror -Iinclude -DHB_VERSION='"$(VERSION)"'
 LDFLAGS := -m elf32ltsmip --gc-sections --no-warn-mismatch
 
+# make TRACE=1 logs every EE syscall. BOOTELF=path packs another ELF as
+# rom0:BOOTELF (default: our own user test program).
+ifeq ($(TRACE),1)
+CFLAGS += -DHB_TRACE_SYSCALLS
+BUILD := build/trace
+endif
+BOOTELF ?= $(BUILD)/usertest.elf
+
+# Our own user-mode test program, started by the kernel as rom0:BOOTELF.
+USERTEST_SRC := tests/ee/usertest/crt0.S tests/ee/usertest/main.c src/common/libc.c
+USERTEST_OBJ := $(patsubst %,$(BUILD)/usertest/%.o,$(USERTEST_SRC))
+USER_CFLAGS := --target=mipsel-none-elf -mabi=32 -mno-abicalls -fno-pic -march=mips2 \
+               -mhard-float -msingle-float -ffreestanding -fno-builtin -Os -std=gnu11 \
+               -Wall -Wextra -Werror -Iinclude
+
 RESET_SRC := src/reset/reset.S src/reset/reset_ee.c src/common/romdir.c src/common/libc.c
-EE_SRC := src/ee/start.S src/ee/vectors.S src/ee/exception.c src/ee/syscall.c src/ee/thread.c src/ee/intc.c src/ee/main.c src/ee/sio.c src/ee/gs.c src/ee/font.c \
+EE_SRC := src/ee/start.S src/ee/vectors.S src/ee/exception.c src/ee/syscall.c src/ee/thread.c src/ee/intc.c \
+          src/ee/tlb.c src/ee/elf.c src/ee/exec.c src/ee/main.c src/ee/sio.c src/ee/gs.c src/ee/font.c \
           src/common/romdir.c src/common/libc.c
 
 RESET_OBJ := $(patsubst %,$(BUILD)/reset/%.o,$(RESET_SRC))
 EE_OBJ := $(patsubst %,$(BUILD)/ee/%.o,$(EE_SRC))
 
-.PHONY: all clean check run
+.PHONY: all clean check run FORCE
 all: $(BUILD)/$(NAME).bin
 
 # RESET runs on both CPUs, so it is built for MIPS-I (the IOP's ISA).
@@ -47,6 +63,13 @@ $(BUILD)/ee/%.o: %
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(if $(filter %.c,$<),-G0) -march=mips2 -MMD -MP -c $< -o $@
 
+$(BUILD)/usertest/%.o: %
+	@mkdir -p $(@D)
+	$(CC) $(USER_CFLAGS) $(if $(filter %.c,$<),-G0) -c $< -o $@
+
+$(BUILD)/usertest.elf: $(USERTEST_OBJ) tests/ee/usertest/user.ld
+	$(LD) -m elf32ltsmip --no-warn-mismatch -T tests/ee/usertest/user.ld $(USERTEST_OBJ) -o $@
+
 $(BUILD)/reset.elf: $(RESET_OBJ) src/reset/reset.ld
 	$(LD) $(LDFLAGS) -T src/reset/reset.ld $(RESET_OBJ) -o $@
 
@@ -56,9 +79,10 @@ $(BUILD)/eekernel.elf: $(EE_OBJ) src/ee/ee.ld
 $(BUILD)/%.bin: $(BUILD)/%.elf
 	$(OBJCOPY) -O binary $< $@
 
-$(BUILD)/$(NAME).bin: $(BUILD)/reset.bin $(BUILD)/eekernel.bin tools/mkrom.py
+$(BUILD)/$(NAME).bin: $(BUILD)/reset.bin $(BUILD)/eekernel.bin $(BOOTELF) tools/mkrom.py
 	$(PYTHON) tools/mkrom.py --out $@ --romver $(ROMVER) \
-	  --reset $(BUILD)/reset.bin --file EEKERNEL=$(BUILD)/eekernel.bin
+	  --reset $(BUILD)/reset.bin --file EEKERNEL=$(BUILD)/eekernel.bin \
+	  --file BOOTELF=$(BOOTELF)
 	@echo "Built $@ ($(ROMVER))"
 
 check: $(BUILD)/$(NAME).bin

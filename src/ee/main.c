@@ -38,7 +38,7 @@ static void draw_boot_screen(void)
 	gs_text_centered(232, 3, gold, "BIOS");
 
 	gs_text_centered(330, 2, dim, "VERSION " HB_VERSION " - FREE SOFTWARE (GPL-3.0)");
-	gs_text_centered(360, 2, dim, "KERNEL: THREADS + INTERRUPTS. NO GAME LOADER YET.");
+	gs_text_centered(360, 2, dim, "KERNEL: THREADS, INTERRUPTS, ELF LOADER (ROM0).");
 	gs_flush();
 }
 
@@ -157,7 +157,10 @@ void kmain(void)
 
 	ee_exceptions_install();
 	threads_init();
-	sio_puts("Exception vectors and threads ready\n");
+	u32 tlb = tlb_init();
+	sio_puts("Exception vectors, threads and TLB (");
+	sio_puthex(tlb);
+	sio_puts(" entries) ready\n");
 
 	// Set the video mode through the syscall, as games do; PCSX2 watches
 	// SetGsCrt to pick its output timing.
@@ -168,7 +171,12 @@ void kmain(void)
 
 	self_test();
 	draw_boot_screen();
-	sio_puts("Boot screen drawn. EE idle.\n");
+	sio_puts("Boot screen drawn.\n");
+
+	romfile_t bootelf;
+	if (romdir_find(ROM0_BASE, "BOOTELF", &bootelf) == 0)
+		ee_syscall(6, (u32) "rom0:BOOTELF", 0, 0, 0); // LoadExecPS2: no return
+	sio_puts("No rom0:BOOTELF. EE idle.\n");
 
 	for (;;) {
 	}

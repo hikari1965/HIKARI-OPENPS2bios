@@ -222,11 +222,41 @@ static void report_missing(s32 number, u32 n, const ee_frame_t *f)
 	sio_putc('\n');
 }
 
+#ifdef HB_TRACE_SYSCALLS
+// make TRACE=1: log every syscall (up to a limit) to the EE console.
+#define TRACE_LIMIT 600
+static u32 traced;
+
+static void trace(s32 number, u32 n, const ee_frame_t *f, u32 thread)
+{
+	if (traced >= TRACE_LIMIT || n == 117 /* _print: shown anyway */)
+		return;
+	if (++traced == TRACE_LIMIT)
+		sio_puts("[trace] limit reached, further calls not logged\n");
+	sio_puts("[trace] th");
+	sio_puthex(thread);
+	sio_puts(number < 0 ? " i " : "   ");
+	sio_puts(syscall_name(n));
+	sio_puts("(");
+	for (int i = 0; i < 4; i++) {
+		sio_puthex(syscall_arg(f, i));
+		sio_puts(i < 3 ? ", " : ")");
+	}
+	sio_puts(" ra ");
+	sio_puthex(f->gpr[31].w[0]);
+	sio_putc('\n');
+}
+#endif
+
 void syscall_dispatch(ee_frame_t *f)
 {
 	s32 number = (s32)f->gpr[3].w[0];
 	u32 n = (u32)(number < 0 ? -number : number);
 	s32 result = 0;
+
+#ifdef HB_TRACE_SYSCALLS
+	trace(number, n, f, (u32)threads_current());
+#endif
 
 	int handled = 0;
 
@@ -238,6 +268,8 @@ void syscall_dispatch(ee_frame_t *f)
 		result = sys_thread_call(n, f, &handled);
 	if (!handled)
 		result = sys_intc_call(n, f, &handled);
+	if (!handled)
+		result = sys_exec_call(n, f, &handled);
 	if (!handled)
 		report_missing(number, n, f);
 

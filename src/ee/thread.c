@@ -76,6 +76,22 @@ static u32 heap_end;
 
 static u8 idle_stack[1024] ALIGNED(16);
 
+// Arguments for the program started by ExecPS2, handed over by SetupThread
+// in the layout ps2sdk's crt0 expects: argc, argv[16], then string payload.
+#define EXEC_MAX_ARGS 16
+#define EXEC_PAYLOAD 256
+typedef struct {
+	s32 argc;
+	u32 argv[EXEC_MAX_ARGS];
+	char payload[EXEC_PAYLOAD];
+} exec_args_t;
+static exec_args_t exec_args;
+
+s32 threads_current(void)
+{
+	return current;
+}
+
 static u32 next_seq(void)
 {
 	return ++seq_counter;
@@ -507,8 +523,14 @@ s32 sys_thread_call(u32 n, ee_frame_t *f, int *handled)
 		t->gp = A(0);
 		t->stack = stack;
 		t->stack_size = size;
-		if (A(3) != 0)
-			*(volatile u32 *)A(3) = 0; // argc = 0: no arguments yet
+		if (A(3) != 0) {
+			// Copy the exec arguments, rebasing argv into the caller's buffer.
+			exec_args_t *dst = (exec_args_t *)A(3);
+			memcpy(dst, &exec_args, sizeof(*dst));
+			for (s32 i = 0; i < exec_args.argc && i < EXEC_MAX_ARGS; i++)
+				dst->argv[i] = (u32)dst->payload +
+					       (exec_args.argv[i] - (u32)exec_args.payload);
+		}
 		return (s32)(stack + size);
 	}
 	case 61: // SetupHeap(start, size)
@@ -539,4 +561,45 @@ s32 sys_thread_call(u32 n, ee_frame_t *f, int *handled)
 	}
 	*handled = 0;
 	return 0;
+}
+
+// --- ExecPS2 support --------------------------------------------------------
+
+// Reset threads and semaphores and turn the live frame into the start of a
+// new program, run as the main thread (id 1) at priority 0.
+void threads_exec(ee_frame_t *f, u32 entry, u32 gp, s32 argc, const char *const *argv)
+{
+	for (s32 i = 2; i < MAX_THREADS; i++)
+		threads[i].used = 0;
+	for (s32 i = 0; i < MAX_SEMAS; i++)
+		semas[i].used = 0;
+	heap_end = 0;
+
+	// Keep the arguments in kernel memory until SetupThread asks for them.
+	memset(&exec_args, 0, sizeof(exec_args));
+	u32 used = 0;
+	for (s32 i = 0; i < argc && i < EXEC_MAX_ARGS; i++) {
+		u32 len = strlen(argv[i]) + 1;
+		if (used + len > EXEC_PAYLOAD)
+			break;
+		memcpy(exec_args.payload + used, argv[i], len);
+		exec_args.argv[i] = (u32)exec_args.payload + used;
+		exec_args.argc++;
+		used += len;
+	}
+
+	thread_t *main = &threads[MAIN_THREAD];
+	main->used = 1;
+	main->status = THS_RUN;
+	main->prio = main->init_prio = 0;
+	main->wakeup_count = 0;
+	main->wait_type = WAIT_NONE;
+	main->func = entry;
+	main->gp = gp;
+	current = MAIN_THREAD;
+	need_resched = 0;
+
+	init_context(main, entry, RAM_TOP - 16, gp, (u32)exec_args.argc);
+	main->ctx.gpr[5].w[0] = (u32)exec_args.argv; // a1 = argv
+	memcpy(f, &main->ctx, sizeof(*f));
 }

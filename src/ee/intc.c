@@ -213,3 +213,14 @@ s32 sys_intc_call(u32 n, ee_frame_t *f, int *handled)
 	*handled = 0;
 	return 0;
 }
+
+// ExecPS2: drop every handler and mask every source.
+void intc_reset(void)
+{
+	for (int i = 0; i < MAX_HANDLERS; i++)
+		handlers[i].used = 0;
+	init_chains();
+	REG32(I_MASK) = REG32(I_MASK); // toggling the set bits clears them
+	u32 dmask = REG32(D_STAT) & 0x7FFF0000u;
+	REG32(D_STAT) = dmask;
+}

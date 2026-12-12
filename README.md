@@ -8,16 +8,17 @@ firmware: see `docs/CLEAN-ROOM.md`.
 
 ![HIKARI BIOS 0.3 boot screen in PCSX2](docs/boot-screen-0.3.png)
 
-## Status: 0.3 (December 2026)
+## Status: 0.4 (December 2026)
 
 | Works | Not yet |
 |---|---|
-| PCSX2 2.8.2 accepts the ROM ("USA v00.30") | IOP kernel (the IOP is parked) |
+| PCSX2 2.8.2 accepts the ROM ("USA v00.40") | IOP kernel (the IOP is parked) |
 | Own reset code splits the EE and IOP boot paths | EE syscalls, threads, interrupts |
 | EE kernel loads from ROMDIR, sets up the GS, draws the boot screen | Disc boot, memory cards, controllers |
 | Debug text on PCSX2's EE console | Any game or homebrew |
-| EE exceptions + syscall dispatcher; unwritten syscalls are logged | TLB set-up for game memory |
-| Threads, semaphores, INTC/DMAC interrupt handlers (VBlank tested) | Alarms, timers, SIF (EE-IOP link), ELF loading |
+| EE exceptions + syscall dispatcher; unwritten syscalls are logged | Alarms, timers |
+| Threads, semaphores, INTC/DMAC interrupt handlers (VBlank tested) | SIF (EE-IOP link) |
+| TLB address map; ELF loading from rom0: with ExecPS2/LoadExecPS2 | Loading from disc (needs the IOP) |
 
 The plan to reach playable games is in `docs/ROADMAP.md`.
 
@@ -37,6 +38,8 @@ Then:
 make            # build/hikari-bios.bin, a 4 MiB ROM image
 make check      # verify the ROM the way PCSX2 detects a BIOS
 make run        # boot it in PCSX2 with a private settings folder, print the log
+make TRACE=1    # build/trace/: same ROM, logging every EE syscall
+make BOOTELF=x.elf  # pack another ELF as rom0:BOOTELF (local experiments)
 ```
 
 `TOOLCHAIN=/other/bin make` points at a different toolchain folder;
@@ -45,7 +48,7 @@ make run        # boot it in PCSX2 with a private settings folder, print the log
 ## Using it in PCSX2
 
 Copy `build/hikari-bios.bin` into PCSX2's BIOS folder and select
-"USA v00.30" in Settings > BIOS. Version 0.3 only shows its boot screen.
+"USA v00.40" in Settings > BIOS. Version 0.4 shows its boot screen and runs its built-in test program.
 
 ## Layout
 
@@ -56,7 +59,7 @@ Copy `build/hikari-bios.bin` into PCSX2's BIOS folder and select
 | `src/common/` | Shared code: ROMDIR lookup, minimal libc |
 | `include/hikari/` | Headers, EE hardware register map |
 | `tools/mkrom.py` | ROM image packer (RESET, ROMDIR, EXTINFO, ROMVER, files) |
-| `tests/` | ROM checker, PCSX2 runner |
+| `tests/` | ROM checker, PCSX2 runner, game tracer, `ee/usertest` (program run as rom0:BOOTELF) |
 | `docs/` | Roadmap, clean-room rules, ROM layout, target games (`docs/targets/`) |
 | `logs/` | Session logs: what was done, decided, verified, and where to start next |
 | `releases/` | Finished ROMs with a short README per version |
