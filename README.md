@@ -53,10 +53,11 @@ Copy `build/hikari-bios.bin` into PCSX2's BIOS folder and select
 
 | Path | What |
 |---|---|
-| `src/reset/` | Reset vector at 0xBFC00000 (runs on both CPUs) and the EE kernel loader |
-| `src/ee/` | EE kernel: start-up, GS display and drawing, original 5x7 font, debug output |
+| `src/reset/` | Reset vector at 0xBFC00000 (runs on both CPUs) and the EE/IOP kernel loaders |
+| `src/ee/` | EE kernel: syscalls, threads, interrupts, TLB, ELF loader, SIF, GS boot screen, original 5x7 font |
+| `src/iop/` | IOP kernel: SIF link and commands (polling) |
 | `src/common/` | Shared code: ROMDIR lookup, minimal libc |
-| `include/hikari/` | Headers, EE hardware register map |
+| `include/hikari/` | Headers, EE and IOP hardware register maps |
 | `tools/mkrom.py` | ROM image packer (RESET, ROMDIR, EXTINFO, ROMVER, files) |
 | `tests/` | ROM checker, PCSX2 runner, game tracers (`trace_game.sh` retail BIOS, `trace_sh2.sh` ours), `ee/usertest` |
 | `docs/` | Roadmap, clean-room rules, ROM layout, target games (`docs/targets/`) |
