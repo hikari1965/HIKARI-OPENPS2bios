@@ -16,6 +16,7 @@ typedef struct {
 // syscall's convention, which is the inverse of the SMODE2.FFMD bit).
 void gs_set_crt(u32 interlace, u32 mode, u32 field);
 void gs_put_imr(u64 imr);
+void gs_reset(void); // once at boot, before SetGsCrt
 
 // Set up a 640x448 framebuffer, display circuit 1 and the drawing
 // environment, after the video mode has been set.

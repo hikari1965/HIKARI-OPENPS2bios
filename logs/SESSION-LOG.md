@@ -72,3 +72,34 @@ Next: EE exception vectors + syscall dispatcher with logging (roadmap phase 2, s
 **Start next session here**
 - Roadmap phase 2 step 2: threads + semaphores + INTC/DMAC handler syscalls,
   then the default TLB mappings games expect, then an ELF loader (host: first).
+
+## 2026-12-11 - session 3: version 0.3 (threads, semaphores, interrupts)
+
+**Done**
+- Exception entry rewritten: nested exceptions (frames on an exception stack, a
+  depth counter), full context (128-bit GPRs, HI/LO, HI1/LO1, SA, FPU), Status
+  restored per frame. Thread switches copy frames.
+- src/ee/thread.c: threads (create/start/exit/delete/terminate, priority,
+  rotate, sleep/wakeup, suspend/resume, refer status, SetupThread/SetupHeap/
+  EndOfHeap), semaphores, idle thread, priority scheduler without time slicing.
+- src/ee/intc.c: INTC/DMAC handler chains, enable/disable causes and channels;
+  handlers run with EXL cleared so they can call i-syscalls.
+- Boot self-test now checks thread order (preemption, WaitSema, SignalSema,
+  exit) and 3 real VBlank interrupts waking main via iSignalSema.
+
+**Bugs found and fixed**
+- VBlanks stopped after SetGsCrt. Bisected with probes: writing SMODE1 with
+  SINT (bit 17) set stops PCSX2's VBlank timing. SMODE1 now leaves SINT at 0
+  (TODO: check on real hardware). Also moved the GS reset out of SetGsCrt.
+- Boot text wider than the screen wrapped to a giant block (GS coordinates
+  are unsigned). Text is now clipped and the line shortened.
+- RotateThreadReadyQueue left the rotated thread marked running; fixed.
+
+**Verified in PCSX2 2.8.2**: "USA v00.30", self-test passed, screenshot
+docs/boot-screen-0.3.png.
+
+**Open TODOs in code**: meaning of AddIntcHandler's 'next' argument and of a
+handler's return value; DisableDispatchThread is a no-op; cache ops are no-ops.
+
+**Start next session here**
+- TLB set-up for game memory (kuseg RAM etc.), SetAlarm, then an ELF loader.

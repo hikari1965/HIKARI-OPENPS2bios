@@ -11,12 +11,20 @@ extern const u32 ee_vector_stubs[];
 // RAM, ERL=EXL=0, interrupts off. KSU=kernel.
 #define STATUS_KERNEL 0x70000000u
 
-static void set_status(u32 v)
+u32 ee_get_status(void)
+{
+	u32 v;
+	__asm__ volatile("mfc0 %0, $12" : "=r"(v));
+	return v;
+}
+
+void ee_set_status(u32 v)
 {
 	__asm__ volatile("mtc0 %0, $12\n"
 			 ".word 0x0000040F\n" // SYNC.P
 			 :
-			 : "r"(v));
+			 : "r"(v)
+			 : "memory");
 }
 
 void ee_exceptions_install(void)
@@ -28,7 +36,7 @@ void ee_exceptions_install(void)
 	for (u32 i = 0; i < ARRAY_SIZE(vector_addr); i++)
 		memcpy((void *)vector_addr[i], &ee_vector_stubs[i * 4], 16);
 	// TODO(real hardware): write back D-cache, invalidate I-cache lines.
-	set_status(STATUS_KERNEL);
+	ee_set_status(STATUS_KERNEL);
 }
 
 static void panic(const ee_frame_t *f)
@@ -61,14 +69,21 @@ static void panic(const ee_frame_t *f)
 	}
 }
 
-void ee_exception(ee_frame_t *f)
+ee_frame_t *ee_exception(ee_frame_t *f)
 {
 	u32 code = (f->cause >> 2) & 0x1F;
 
 	if (f->vector == VEC_COMMON && code == EXC_SYSCALL) {
+		f->epc += 4; // resume after SYSCALL (never in a delay slot)
 		syscall_dispatch(f);
-		f->epc += 4; // SYSCALL is never in a delay slot in practice
-		return;
+	} else if (f->vector == VEC_INTERRUPT || (f->vector == VEC_COMMON && code == EXC_INT)) {
+		intc_dispatch(f);
+	} else {
+		panic(f);
 	}
-	panic(f);
+
+	// Thread switches only happen when leaving the outermost exception.
+	if (ee_exc_state.depth == 1)
+		sched_run(f);
+	return f;
 }

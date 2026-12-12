@@ -70,11 +70,13 @@ const char *syscall_name(u32 n)
 
 // --- Argument access ------------------------------------------------------
 
-static u32 arg(const ee_frame_t *f, int i)
+u32 syscall_arg(const ee_frame_t *f, int i)
 {
 	// a0-a3 are GPR 4-7, t0-t3 are GPR 8-11.
 	return f->gpr[4 + i].w[0];
 }
+
+#define arg syscall_arg
 
 // --- Implementations ----------------------------------------------------
 
@@ -226,9 +228,17 @@ void syscall_dispatch(ee_frame_t *f)
 	u32 n = (u32)(number < 0 ? -number : number);
 	s32 result = 0;
 
-	if (n < NUM_SYSCALLS && table[n])
+	int handled = 0;
+
+	if (n < NUM_SYSCALLS && table[n]) {
 		result = table[n](f);
-	else
+		handled = 1;
+	}
+	if (!handled)
+		result = sys_thread_call(n, f, &handled);
+	if (!handled)
+		result = sys_intc_call(n, f, &handled);
+	if (!handled)
 		report_missing(number, n, f);
 
 	// Return value in $v0, sign-extended to 64 bits.

@@ -11,9 +11,12 @@
 
 // --- Display setup ----------------------------------------------------
 
-// SMODE1 for NTSC: RC=4, LC=32, T1248=1, CMOD=2 (NTSC), SINT=1, SPML=4,
-// CLKSEL=1, NVCK=1, SLCK2=1, VCKSEL=1.
-#define SMODE1_NTSC 0x0000000740824504ull
+// SMODE1 for NTSC: RC=4, LC=32, T1248=1, CMOD=2 (NTSC), SPML=4, CLKSEL=1,
+// NVCK=1, SLCK2=1, VCKSEL=1.
+// SINT (bit 17) is left at 0: in PCSX2 2.8.2, writing SMODE1 with SINT=1
+// stops VBlank timing entirely (found by bisecting SMODE1, 2026-12-11).
+// TODO(real hardware): check what SINT does on a console.
+#define SMODE1_NTSC 0x0000000740804504ull
 // PAL: same fields with CMOD=3.
 // TODO: check the PAL PLL fields (LC/RC/SPML) against hardware docs.
 #define SMODE1_PAL (SMODE1_NTSC | (3ull << 13))
@@ -121,9 +124,16 @@ static u64 xyz(int x, int y)
 void gs_set_crt(u32 interlace, u32 mode, u32 field)
 {
 	u32 ffmd = field ? 0 : 1; // SMODE2.FFMD: 1 = read every other line
-	REG32(GS_CSR) = 0x200; // GS reset
+	// No GS reset here: PCSX2 reads the video mode from the SetGsCrt
+	// syscall itself, and a CSR reset afterwards clears that mode and stops
+	// VBlank timing (found 2026-12-11). The reset happens once at boot.
 	write64(GS_SMODE1, mode == 3 ? SMODE1_PAL : SMODE1_NTSC);
 	write64(GS_SMODE2, (u64)(interlace & 1) | ((u64)ffmd << 1));
+}
+
+void gs_reset(void)
+{
+	REG32(GS_CSR) = 0x200;
 }
 
 void gs_put_imr(u64 imr)
@@ -205,6 +215,8 @@ void gs_text(int x, int y, int scale, rgb_t color, const char *s)
 					ad(GS_REG_RGBAQ, rgbaq(color));
 				}
 				int px = x + col * scale, py = y + row * scale;
+				if (px < 0 || py < 0 || px >= GS_WIDTH || py >= GS_HEIGHT)
+					continue; // GS coordinates are unsigned: never wrap
 				ad(GS_REG_XYZ2, xyz(px, py));
 				ad(GS_REG_XYZ2, xyz(px + scale, py + scale));
 			}
@@ -214,5 +226,6 @@ void gs_text(int x, int y, int scale, rgb_t color, const char *s)
 
 void gs_text_centered(int y, int scale, rgb_t color, const char *s)
 {
-	gs_text((GS_WIDTH - gs_text_width(s, scale)) / 2, y, scale, color, s);
+	int x = (GS_WIDTH - gs_text_width(s, scale)) / 2;
+	gs_text(x < 0 ? 0 : x, y, scale, color, s); // too wide: left-align, not wrap
 }

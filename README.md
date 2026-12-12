@@ -6,17 +6,18 @@ emulators such as PCSX2 can run games without a BIOS dumped from a console.
 Licence: **GPL-3.0-or-later** (see `LICENSE`). No Sony code, no decompiled
 firmware: see `docs/CLEAN-ROOM.md`.
 
-![HIKARI BIOS 0.2 boot screen in PCSX2](docs/boot-screen-0.2.png)
+![HIKARI BIOS 0.3 boot screen in PCSX2](docs/boot-screen-0.3.png)
 
-## Status: 0.2 (December 2026)
+## Status: 0.3 (December 2026)
 
 | Works | Not yet |
 |---|---|
-| PCSX2 2.8.2 accepts the ROM ("USA v00.20") | IOP kernel (the IOP is parked) |
+| PCSX2 2.8.2 accepts the ROM ("USA v00.30") | IOP kernel (the IOP is parked) |
 | Own reset code splits the EE and IOP boot paths | EE syscalls, threads, interrupts |
 | EE kernel loads from ROMDIR, sets up the GS, draws the boot screen | Disc boot, memory cards, controllers |
 | Debug text on PCSX2's EE console | Any game or homebrew |
-| EE exceptions + syscall dispatcher; 6 syscalls; unwritten ones are logged | Threads, semaphores, interrupt handlers, TLB set-up |
+| EE exceptions + syscall dispatcher; unwritten syscalls are logged | TLB set-up for game memory |
+| Threads, semaphores, INTC/DMAC interrupt handlers (VBlank tested) | Alarms, timers, SIF (EE-IOP link), ELF loading |
 
 The plan to reach playable games is in `docs/ROADMAP.md`.
 
@@ -44,7 +45,7 @@ make run        # boot it in PCSX2 with a private settings folder, print the log
 ## Using it in PCSX2
 
 Copy `build/hikari-bios.bin` into PCSX2's BIOS folder and select
-"USA v00.20" in Settings > BIOS. Version 0.2 only shows its boot screen.
+"USA v00.30" in Settings > BIOS. Version 0.3 only shows its boot screen.
 
 ## Layout
 

@@ -41,16 +41,40 @@ typedef struct {
 typedef struct {
 	qword_t gpr[32]; // 0x000
 	u64 hi, lo;      // 0x200, 0x208
-	u32 epc;         // 0x210
-	u32 cause;       // 0x214
-	u32 status;      // 0x218
-	u32 badvaddr;    // 0x21C
-	u32 vector;      // 0x220
-	u32 pad[3];
-} ee_frame_t;
+	u64 hi1, lo1;    // 0x210, 0x218
+	u32 epc;         // 0x220
+	u32 cause;       // 0x224
+	u32 status;      // 0x228
+	u32 badvaddr;    // 0x22C
+	u32 vector;      // 0x230
+	u32 sa;          // 0x234
+	u32 fcr31;       // 0x238
+	u32 pad;         // 0x23C
+	u32 fpr[32];     // 0x240
+} ee_frame_t;        // 0x2C0 bytes
+
+_Static_assert(sizeof(ee_frame_t) == 0x2C0, "frame layout must match vectors.S");
+
+typedef struct {
+	u32 vector;
+	u32 depth; // exception nesting level, 1 = outermost
+} ee_exc_state_t;
+extern ee_exc_state_t ee_exc_state;
+
+// Status for running threads: CU0-2, EIE, IM2 (INTC), IM3 (DMAC), IE.
+#define STATUS_THREAD 0x70010C01u
+#define STATUS_EXL (1u << 1)
+#define STATUS_EIE (1u << 16)
+
+u32 ee_get_status(void);
+void ee_set_status(u32 v);
+s32 ee_call_with_gp(u32 fn, u32 gp, u32 a0, u32 a1, u32 a2);
+extern const u32 ee_thread_exit_stub[];
+extern const u32 ee_idle_loop[];
 
 void ee_exceptions_install(void);
-void ee_exception(ee_frame_t *f); // called from vectors.S
+// Called from vectors.S; returns the frame to resume.
+ee_frame_t *ee_exception(ee_frame_t *f);
 
 // Kernel-side syscall (same path a game takes). Used by the kernel itself.
 static inline s32 ee_syscall(s32 n, u32 a0, u32 a1, u32 a2, u32 a3)
@@ -68,5 +92,15 @@ static inline s32 ee_syscall(s32 n, u32 a0, u32 a1, u32 a2, u32 a3)
 // Syscalls (src/ee/syscall.c)
 void syscall_dispatch(ee_frame_t *f);
 const char *syscall_name(u32 n);
+u32 syscall_arg(const ee_frame_t *f, int i);
+
+// Threads and semaphores (src/ee/thread.c)
+void threads_init(void);
+void sched_run(ee_frame_t *f); // switch threads if needed (outermost only)
+s32 sys_thread_call(u32 n, ee_frame_t *f, int *handled);
+
+// Interrupt handlers (src/ee/intc.c)
+void intc_dispatch(ee_frame_t *f);
+s32 sys_intc_call(u32 n, ee_frame_t *f, int *handled);
 
 #endif
