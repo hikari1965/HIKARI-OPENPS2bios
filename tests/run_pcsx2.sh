@@ -6,6 +6,8 @@
 #   tests/run_pcsx2.sh [rom] [seconds]
 #   PCSX2=/path/to/PCSX2 tests/run_pcsx2.sh        (default: /Applications)
 #   SCREENSHOT=path.png tests/run_pcsx2.sh         (grab the screen first)
+#   GS_NULL=1 tests/run_pcsx2.sh                   (no window: Null renderer, for
+#                                                   a locked or sleeping display)
 
 set -euo pipefail
 ROM="$(cd "$(dirname "${1:-build/hikari-bios.bin}")" && pwd)/$(basename "${1:-build/hikari-bios.bin}")"
@@ -27,7 +29,8 @@ python3 -I "$(dirname "$0")/ini_set.py" "$INIS/PCSX2.ini" \
 	"Folders.Bios=$(dirname "$ROM")" "Filenames.BIOS=$(basename "$ROM")" \
 	"Logging.EnableSystemConsole=false" "Logging.EnableFileLogging=true" \
 	"Logging.EnableVerbose=true" "Logging.EnableEEConsole=true" \
-	"Logging.EnableIOPConsole=true"
+	"Logging.EnableIOPConsole=true" \
+	"EmuCore/GS.Renderer=$([ "${GS_NULL:-0}" = 1 ] && echo 11 || echo -1)"
 
 rm -f "$LOG"
 "$PCSX2" -datapath "$DATA" -logfile "$LOG" -nogui -bios &

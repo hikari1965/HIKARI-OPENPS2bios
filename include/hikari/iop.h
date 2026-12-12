@@ -14,4 +14,12 @@ void sif_cmd_init(void);
 void sif_poll(void);
 int sif_send_cmd(u32 cid, void *packet, u32 psize, const void *src, u32 ee_dest, u32 size);
 
+// SIF RPC servers (src/iop/rpc.c). A server function gets the function
+// number and the data the EE sent; it returns the data to send back.
+typedef void *(*rpc_func_t)(int fno, void *buf, int size);
+void rpc_init(void);
+int rpc_register(u32 sid, rpc_func_t func, void *buf, void *cbuf);
+void rpc_bind(const u32 *pkt);
+void rpc_call(const u32 *pkt);
+
 #endif

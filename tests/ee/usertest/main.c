@@ -59,6 +59,11 @@ static unsigned char ee_pktbuf[128] __attribute__((aligned(64)));
 static u32 out_pkt[8] __attribute__((aligned(64)));
 static volatile u32 sregs[32];
 static volatile u32 sif_packets;
+#define SIF_CMD_RPC_END 0x80000008u
+#define SIF_CMD_RPC_BIND 0x80000009u
+#define SIF_CMD_RPC_CALL 0x8000000Au
+static volatile u32 rpc_end[12];   // last RPC_END packet
+static volatile u32 rpc_ends;
 // Entry stubs record $sp before any C prologue touches it, then jump to the
 // C function. The kernel must call program code with a 16-byte aligned stack.
 volatile u32 entry_sp_bits;
@@ -87,14 +92,19 @@ s32 sif0_handler(s32 channel)
 	// syscall from interrupt context, then act on the copy. This checks
 	// that a nested syscall returns with the handler's state intact.
 	volatile u32 *p = (volatile u32 *)UNCACHED(ee_pktbuf);
-	u32 pkt[6];
-	for (int i = 0; i < 6; i++)
+	u32 pkt[12];
+	for (int i = 0; i < 12; i++)
 		pkt[i] = p[i];
 	p[0] = 0;
 	sys(-120, 0, 0, 0, 0); // iSifSetDChain: receive the next packet
 	if (pkt[0] & 0xFF) {
 		if (pkt[2] == SIF_CMD_SET_SREG && pkt[4] < 32)
 			sregs[pkt[4]] = pkt[5];
+		if (pkt[2] == SIF_CMD_RPC_END) {
+			for (int i = 0; i < 12; i++)
+				rpc_end[i] = pkt[i];
+			rpc_ends++;
+		}
 		sif_packets++;
 	}
 	return 0;
@@ -121,6 +131,74 @@ static int sif_send(u32 iopbuf, u32 cid, u32 opt, u32 psize, u32 word4)
 	return id != 0;
 }
 
+// Send a command packet of `words` words (header filled in here), with
+// optional extra data that the IOP receives at `dest` first.
+static u32 big_pkt[16] __attribute__((aligned(64)));
+static int sif_send_words(u32 iopbuf, u32 cid, const u32 *w, u32 words, u32 extra, u32 dest, u32 size)
+{
+	volatile u32 *p = (volatile u32 *)UNCACHED(big_pkt);
+	p[0] = words * 4 | size << 8;
+	p[1] = size ? dest : 0;
+	p[2] = cid;
+	p[3] = 0;
+	for (u32 i = 4; i < words; i++)
+		p[i] = w[i];
+	sif_dma_t t[2] = {
+		{ extra, dest, (s32)size, 0 },
+		{ UNCACHED(big_pkt), iopbuf, (s32)(words * 4), 0x40 | 0x4 },
+	};
+	s32 id = size ? sys(119, (u32)t, 2, 0, 0) : sys(119, (u32)&t[1], 1, 0, 0);
+	for (int i = 0; id != 0 && sys(118, (u32)id, 0, 0, 0) >= 0 && i < 10000000; i++) {
+	}
+	return id != 0;
+}
+
+static int wait_end(u32 before)
+{
+	for (int i = 0; i < 20000000 && rpc_ends == before; i++) {
+	}
+	return rpc_ends != before;
+}
+
+// A bind and a call to the IOP kernel's test server "HIKA", the way the SDK
+// client does them: the reply comes back as RPC_END.
+static u32 send_data[4] __attribute__((aligned(64))) = { 10, 20, 30, 0x48494B40 };
+static u32 recv_data[4] __attribute__((aligned(64)));
+static void test_rpc(u32 iopbuf)
+{
+	u32 w[14] = { 0 };
+	w[4] = 7;           // rec_id
+	w[5] = 0;           // pkt_addr
+	w[6] = 1;           // rpc_id
+	w[7] = 0x00123450;  // client (only echoed back)
+	w[8] = 0x48494B41;  // server id "HIKA"
+	u32 n = rpc_ends;
+	sif_send_words(iopbuf, SIF_CMD_RPC_BIND, w, 9, 0, 0, 0);
+	check(wait_end(n) && rpc_end[8] == SIF_CMD_RPC_BIND && rpc_end[7] == 0x00123450 && rpc_end[9] != 0 && rpc_end[10] != 0,
+	      "RPC bind: RPC_END with server and buffer");
+	u32 server = rpc_end[9], buf = rpc_end[10];
+
+	w[8] = 0x4B4B4B4B;  // unknown id: server 0, so the client retries
+	n = rpc_ends;
+	sif_send_words(iopbuf, SIF_CMD_RPC_BIND, w, 9, 0, 0, 0);
+	check(wait_end(n) && rpc_end[9] == 0, "RPC bind to an unknown server: server 0");
+
+	for (int i = 0; i < 4; i++)
+		((volatile u32 *)UNCACHED(recv_data))[i] = 0;
+	w[6] = 2;
+	w[8] = 1;                    // function number
+	w[9] = sizeof(send_data);    // send size
+	w[10] = (u32)recv_data;      // EE receive buffer
+	w[11] = sizeof(recv_data);   // receive size
+	w[12] = 0;                   // mode
+	w[13] = server;
+	n = rpc_ends;
+	sif_send_words(iopbuf, SIF_CMD_RPC_CALL, w, 14, UNCACHED(send_data), buf, sizeof(send_data));
+	volatile u32 *r = (volatile u32 *)UNCACHED(recv_data);
+	check(wait_end(n) && rpc_end[8] == SIF_CMD_RPC_CALL && r[0] == 11 && r[1] == 21 && r[2] == 31 && r[3] == 0x48494B41,
+	      "RPC call: data to the IOP server and its result back");
+}
+
 static void test_sif(void)
 {
 	sys(18, 5, (u32)sif0_handler_entry, 0, 0); // AddDmacHandler(SIF0)
@@ -142,6 +220,7 @@ static void test_sif(void)
 	}
 	check(sregs[0] == 1 && sif_packets == 1, "IOP answered over SIF0 (SET_SREG RPCINIT)");
 	check(entry_sp_bits == 0, "program code called with a 16-byte aligned stack (LQ/SQ)");
+	test_rpc(iopbuf);
 }
 
 s32 add_in_kernel(s32 a, s32 b)

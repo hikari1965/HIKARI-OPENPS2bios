@@ -164,13 +164,10 @@ static void handle(const u32 *pkt)
 		}
 		return;
 	case CMD_RPC_BIND:
-		// Layout: header, rec_id, pkt_addr, rpc_id, client, sid.
-		iop_puts("SIF: RPC bind to server ");
-		iop_puthex(pkt[8]);
-		iop_puts(" (no servers yet)\n");
+		rpc_bind(pkt);
 		return;
 	case CMD_RPC_CALL:
-		iop_puts("SIF: RPC call (no servers yet)\n");
+		rpc_call(pkt);
 		return;
 	}
 	iop_puts("SIF: unhandled command ");
