@@ -175,3 +175,46 @@ Stopped at the user's request after 0.6. Made the work easy to resume:
 Checked before stopping: `make run` gives USERTEST: PASS; `trace_sh2.sh`
 shows Silent Hill 2 waiting in WaitSema after binding RPC server
 0x80000592, the EE idle. Next: the IOP RPC layer (HANDOFF.md, step 1).
+
+## 2026-12-12 - session 6: IOP RPC, CD/DVD and LOADFILE servers (0.7)
+
+Resumed from HANDOFF.md. PCSX2 could not open a window (display asleep), so
+`tests/run_pcsx2.sh` got `GS_NULL=1` (Null renderer); logs work without a
+window. `DISC=image` boots the BIOS with a disc inserted (trace_sh2.sh uses
+it now).
+
+1. **RPC layer** (`src/iop/rpc.c`): server table, BIND -> RPC_END with
+   server + buffer (unknown id -> server 0, client retries), CALL -> run the
+   server, DMA the result to the EE, RPC_END. usertest: bind, unknown bind,
+   call round trip with test server "HIKA". Passed first run.
+2. **CD/DVD servers** (`src/iop/cdvd.c`): init returns {1, ver, ver, 0},
+   disk ready returns 2, S-command 0x22 (sceCdMmode) returns 1.
+3. Silent Hill 2 then sends **RESET_CMD** "rom0:UDNL
+   cdrom0:\IOP\MODULES\IOPRP242.IMG;1" (+ SifStopDma, now implemented).
+   Soft reboot: log the image, forget the EE command buffer, set
+   SIFINIT/CMDINIT/BOOTEND again. The game re-initialises SIF/RPC/CD and
+   binds **LOADFILE 0x80000006**.
+4. **LOADFILE** (`src/iop/loadfile.c`): the game asks GET_VERSION (0xFF)
+   once, then fails every module load *without contacting the IOP* and
+   retries 20 times ~4 s apart. Found with a new trace probe (PROBE_SEMA=7:
+   registers + stack + memory at s0/s2 of a waiting thread): a countdown
+   20, 19, ... on the stack, s2 = "cdrom0:\IOPMODULES\SIO2MAN.IRX;1",
+   s0 = the game's own message "sh_cdvd.c:314> %s: can't load iop".
+   Version answers tried: 0x0101, none (like a 1999 LOADFILE), "3100"
+   (ps2sdk) - all refused. The game's IOPRP242 image contains its own
+   LOADFILE (EXTINFO metadata: version 2.1, 2001-09-25, "LoadModuleByEE"),
+   i.e. SDK 2.4.2 -> **"2420" works**: the game loads all 9 modules in the
+   retail order, searches \IOP\SOUND\SOUND.DAT;1 and binds the sound
+   driver's server 0x80000701. ("3100" = 0x30303133 is numerically below
+   "2420" = 0x30323432, so a >= check rejects it.)
+
+Also: every RPC call logged in TRACE builds; `BOOTARGV0=` (argv[0] for
+rom0:BOOTELF; made no difference for SH2); iso_extract.py takes folder paths
+(IOP/MODULES/IOPRP242.IMG); retail trace (tests/trace_game.sh) re-run
+headless into local/retail (module list confirmed, IOPRP242 module list and
+versions recorded in docs/targets/silent-hill-2.md).
+
+**Verified**: 0.7 self-test passed, USERTEST: PASS (3 new RPC checks).
+Release: releases/0.7.
+
+**Start next session here**: the IRX module loader (HANDOFF.md step 3).

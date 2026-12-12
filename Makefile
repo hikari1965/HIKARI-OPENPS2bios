@@ -6,7 +6,7 @@
 # to use whatever is on PATH.
 
 NAME := hikari-bios
-VERSION := 0.6
+VERSION := 0.7
 # ROMVER: version digits, region (A = USA), console type (C = retail), date.
 ROMVER_VERSION := 0060
 REGION := A
