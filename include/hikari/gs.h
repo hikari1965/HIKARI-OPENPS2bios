@@ -11,8 +11,15 @@ typedef struct {
 	u8 r, g, b;
 } rgb_t;
 
-// Reset the GS and set up a 640x448 interlaced NTSC display.
-void gs_init_ntsc(void);
+// SetGsCrt: reset the GS and set the video mode. mode 2 = NTSC, 3 = PAL;
+// interlace 1 = interlaced; field 0 = FIELD mode, 1 = FRAME mode (the
+// syscall's convention, which is the inverse of the SMODE2.FFMD bit).
+void gs_set_crt(u32 interlace, u32 mode, u32 field);
+void gs_put_imr(u64 imr);
+
+// Set up a 640x448 framebuffer, display circuit 1 and the drawing
+// environment, after the video mode has been set.
+void gs_init_draw(void);
 
 // Drawing. Calls queue GIF packets; gs_flush() sends them and waits.
 void gs_gradient(int x0, int y0, int x1, int y1, rgb_t top, rgb_t bottom);

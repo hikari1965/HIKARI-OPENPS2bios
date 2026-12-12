@@ -6,7 +6,7 @@ research report", December 2026). Each phase has a pass test.
 | # | Phase | Contents | Pass test | State |
 |---|---|---|---|---|
 | 1 | Tooling | ROMDIR packer, ROMVER, 4 MiB image, PCSX2 runner, log capture | PCSX2 lists the ROM as a BIOS and boots it | **Done (0.1)** |
-| 2 | Boot to homebrew | EE kernel syscalls (threads, semaphores, interrupts, DMA handlers, SIF), IOP kernel (SYSMEM, LOADCORE, INTRMAN, THBASE), SIF, EELOAD | ps2sdk samples and uLaunchELF run | Next |
+| 2 | Boot to homebrew | EE kernel syscalls (threads, semaphores, interrupts, DMA handlers, SIF), IOP kernel (SYSMEM, LOADCORE, INTRMAN, THBASE), SIF, EELOAD | ps2sdk samples and uLaunchELF run | **In progress (0.2: syscall layer)** |
 | 3 | Boot to disc | CDVDMAN/CDVDFSV, SYSTEM.CNF parsing, LoadExecPS2 with arguments | Games reach the title screen | |
 | 4 | IOP reboot done properly | UDNL loads and links the game's own IOPRP modules | Large compatibility jump | |
 | 5 | Playable games | MCMAN/MCSERV, PADMAN/SIO2MAN, NVM language and clock | Play and save in a 20-game test set | |
@@ -21,8 +21,8 @@ BIOS with `tests/trace_game.sh`.
 
 ## Next steps (phase 2)
 
-1. EE exception vectors and a syscall dispatcher; log every unimplemented
-   syscall number on the EE console instead of hanging silently.
+1. ~~EE exception vectors and a syscall dispatcher; log every unimplemented
+   syscall number on the EE console instead of hanging silently.~~ Done in 0.2.
 2. EE kernel core: threads, semaphores, INTC/DMAC handlers, `SetGsCrt`
    (PCSX2 watches this syscall to pick the video mode).
 3. IOP side: give the IOP its own kernel file in ROMDIR and boot SYSMEM and

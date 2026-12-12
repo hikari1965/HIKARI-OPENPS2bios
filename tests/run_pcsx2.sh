@@ -17,6 +17,7 @@ LOG="$DATA/hikari-run.log"
 
 # Let PCSX2 write a complete default config once, then set only our keys
 # (a hand-written partial config is rejected as "wrong version").
+mkdir -p "$INIS"
 if [ ! -f "$INIS/PCSX2.ini" ]; then
 	"$PCSX2" -datapath "$DATA" -testconfig >/dev/null 2>&1
 fi

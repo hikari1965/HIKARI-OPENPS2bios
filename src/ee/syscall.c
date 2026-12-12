@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// HIKARI BIOS - EE syscall dispatcher.
+//
+// The syscall number is in $v1; a negative number is the interrupt-context
+// variant of the same call. Arguments follow the EE EABI: $a0-$a3, then
+// $t0-$t3. The result goes in $v0.
+//
+// Every call is checked against the table. Calls that are not implemented
+// yet are logged on the EE console ("SYSCALL ... not implemented") the
+// first time they happen, so running a game shows exactly what to write
+// next. Names follow ps2sdk's public headers.
+
+#include <hikari/ee_exception.h>
+#include <hikari/gs.h>
+#include <hikari/sio.h>
+
+#define NUM_SYSCALLS 128
+
+static const char *const names[NUM_SYSCALLS] = {
+	[0] = "RFU000_FullReset", [1] = "ResetEE", [2] = "SetGsCrt",
+	[4] = "Exit", [5] = "RFU005", [6] = "LoadExecPS2", [7] = "ExecPS2",
+	[10] = "AddSbusIntcHandler", [11] = "RemoveSbusIntcHandler",
+	[12] = "Interrupt2Iop", [13] = "SetVTLBRefillHandler",
+	[14] = "SetVCommonHandler", [15] = "SetVInterruptHandler",
+	[16] = "AddIntcHandler", [17] = "RemoveIntcHandler",
+	[18] = "AddDmacHandler", [19] = "RemoveDmacHandler",
+	[20] = "_EnableIntc", [21] = "_DisableIntc", [22] = "_EnableDmac",
+	[23] = "_DisableDmac", [24] = "SetAlarm", [25] = "ReleaseAlarm",
+	[26] = "_iEnableIntc", [27] = "_iDisableIntc", [28] = "_iEnableDmac",
+	[29] = "_iDisableDmac", [30] = "iSetAlarm", [31] = "iReleaseAlarm",
+	[32] = "CreateThread", [33] = "DeleteThread", [34] = "StartThread",
+	[35] = "ExitThread", [36] = "ExitDeleteThread", [37] = "TerminateThread",
+	[38] = "iTerminateThread", [39] = "DisableDispatchThread",
+	[40] = "EnableDispatchThread", [41] = "ChangeThreadPriority",
+	[42] = "iChangeThreadPriority", [43] = "RotateThreadReadyQueue",
+	[44] = "iRotateThreadReadyQueue", [45] = "ReleaseWaitThread",
+	[46] = "iReleaseWaitThread", [47] = "GetThreadId",
+	[48] = "ReferThreadStatus", [49] = "iReferThreadStatus",
+	[50] = "SleepThread", [51] = "WakeupThread", [52] = "iWakeupThread",
+	[53] = "CancelWakeupThread", [54] = "iCancelWakeupThread",
+	[55] = "SuspendThread", [56] = "iSuspendThread", [57] = "ResumeThread",
+	[58] = "iResumeThread", [60] = "SetupThread", [61] = "SetupHeap",
+	[62] = "EndOfHeap", [64] = "CreateSema", [65] = "DeleteSema",
+	[66] = "SignalSema", [67] = "iSignalSema", [68] = "WaitSema",
+	[69] = "PollSema", [70] = "iPollSema", [71] = "ReferSemaStatus",
+	[72] = "iReferSemaStatus", [74] = "SetOsdConfigParam",
+	[75] = "GetOsdConfigParam", [76] = "GetGsHParam", [77] = "GetGsVParam",
+	[78] = "SetGsHParam", [79] = "SetGsVParam",
+	[92] = "EnableIntcHandler", [93] = "DisableIntcHandler",
+	[94] = "EnableDmacHandler", [95] = "DisableDmacHandler",
+	[96] = "KSeg0", [97] = "EnableCache", [98] = "DisableCache",
+	[99] = "GetCop0", [100] = "FlushCache", [102] = "CpuConfig",
+	[103] = "iGetCop0", [104] = "iFlushCache", [106] = "iCpuConfig",
+	[107] = "SifStopDma", [108] = "SetCPUTimerHandler",
+	[109] = "SetCPUTimer", [110] = "SetOsdConfigParam2",
+	[111] = "GetOsdConfigParam2", [112] = "GsGetIMR", [113] = "GsPutIMR",
+	[114] = "SetPgifHandler", [115] = "SetVSyncFlag", [116] = "SetSyscall",
+	[117] = "_print", [118] = "SifDmaStat", [119] = "SifSetDma",
+	[120] = "SifSetDChain", [121] = "SifSetReg", [122] = "SifGetReg",
+	[123] = "ExecOSD", [124] = "Deci2Call", [125] = "PSMode",
+	[126] = "MachineType", [127] = "GetMemorySize",
+};
+
+const char *syscall_name(u32 n)
+{
+	if (n < NUM_SYSCALLS && names[n])
+		return names[n];
+	return "(reserved)";
+}
+
+// --- Argument access ------------------------------------------------------
+
+static u32 arg(const ee_frame_t *f, int i)
+{
+	// a0-a3 are GPR 4-7, t0-t3 are GPR 8-11.
+	return f->gpr[4 + i].w[0];
+}
+
+// --- Implementations ----------------------------------------------------
+
+typedef s32 (*syscall_fn)(ee_frame_t *f);
+
+static u64 gs_imr = 0x7F00; // all GS interrupts masked
+
+static s32 sys_SetGsCrt(ee_frame_t *f)
+{
+	gs_set_crt(arg(f, 0), arg(f, 1), arg(f, 2));
+	return 0;
+}
+
+static s32 sys_GsGetIMR(ee_frame_t *f)
+{
+	(void)f;
+	return (s32)gs_imr;
+}
+
+static s32 sys_GsPutIMR(ee_frame_t *f)
+{
+	u64 old = gs_imr;
+	gs_imr = arg(f, 0);
+	gs_put_imr(gs_imr);
+	return (s32)old;
+}
+
+static s32 sys_FlushCache(ee_frame_t *f)
+{
+	// PCSX2 does not emulate the EE caches by default.
+	// TODO(real hardware): mode 0 = write back D-cache, 2 = invalidate I-cache.
+	(void)f;
+	return 0;
+}
+
+static s32 sys_GetMemorySize(ee_frame_t *f)
+{
+	(void)f;
+	return 32 * 1024 * 1024;
+}
+
+// _print(fmt, ...): a small printf for the EE console (%s %d %u %x %c %p %%).
+static s32 sys_print(ee_frame_t *f)
+{
+	const char *s = (const char *)arg(f, 0);
+	int next = 1;
+	static const char hex[] = "0123456789abcdef";
+
+	for (; *s; s++) {
+		if (*s != '%') {
+			sio_putc(*s);
+			continue;
+		}
+		s++;
+		while (*s == '-' || *s == '0' || (*s >= '1' && *s <= '9') || *s == 'l')
+			s++; // width and length flags are ignored
+		u32 v = next < 8 ? arg(f, next) : 0;
+		switch (*s) {
+		case 's':
+			sio_puts(v ? (const char *)v : "(null)");
+			next++;
+			break;
+		case 'c':
+			sio_putc((char)v);
+			next++;
+			break;
+		case 'd':
+		case 'i':
+		case 'u': {
+			char buf[12];
+			int n = 0;
+			if (*s != 'u' && (s32)v < 0) {
+				sio_putc('-');
+				v = (u32)(-(s32)v);
+			}
+			do {
+				buf[n++] = (char)('0' + v % 10);
+				v /= 10;
+			} while (v);
+			while (n)
+				sio_putc(buf[--n]);
+			next++;
+			break;
+		}
+		case 'x':
+		case 'X':
+		case 'p': {
+			int started = 0;
+			for (int sh = 28; sh >= 0; sh -= 4) {
+				int d = (v >> sh) & 0xF;
+				if (d || started || sh == 0) {
+					sio_putc(hex[d]);
+					started = 1;
+				}
+			}
+			next++;
+			break;
+		}
+		case '%':
+			sio_putc('%');
+			break;
+		case '\0':
+			return 0;
+		default:
+			sio_putc('%');
+			sio_putc(*s);
+		}
+	}
+	return 0;
+}
+
+static const syscall_fn table[NUM_SYSCALLS] = {
+	[2] = sys_SetGsCrt,
+	[100] = sys_FlushCache,
+	[104] = sys_FlushCache, // iFlushCache
+	[112] = sys_GsGetIMR,
+	[113] = sys_GsPutIMR,
+	[117] = sys_print,
+	[127] = sys_GetMemorySize,
+};
+
+// --- Dispatcher -------------------------------------------------------------
+
+static u8 reported[NUM_SYSCALLS + 1];
+
+static void report_missing(s32 number, u32 n, const ee_frame_t *f)
+{
+	u32 slot = n < NUM_SYSCALLS ? n : NUM_SYSCALLS;
+	if (reported[slot])
+		return;
+	reported[slot] = 1;
+
+	sio_puts("SYSCALL ");
+	sio_puthex((u32)number);
+	sio_puts(number < 0 ? " (interrupt) " : " ");
+	sio_puts(syscall_name(n));
+	sio_puts(" not implemented; a0=");
+	sio_puthex(arg(f, 0));
+	sio_puts(" a1=");
+	sio_puthex(arg(f, 1));
+	sio_puts(" ra=");
+	sio_puthex(f->gpr[31].w[0]);
+	sio_putc('\n');
+}
+
+void syscall_dispatch(ee_frame_t *f)
+{
+	s32 number = (s32)f->gpr[3].w[0];
+	u32 n = (u32)(number < 0 ? -number : number);
+	s32 result = 0;
+
+	if (n < NUM_SYSCALLS && table[n])
+		result = table[n](f);
+	else
+		report_missing(number, n, f);
+
+	// Return value in $v0, sign-extended to 64 bits.
+	f->gpr[2].w[0] = (u32)result;
+	f->gpr[2].w[1] = result < 0 ? 0xFFFFFFFFu : 0;
+}

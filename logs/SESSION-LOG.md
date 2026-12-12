@@ -41,3 +41,34 @@ Research: claude.ai doc "Open-source PS2 BIOS for PCSX2 - research report"
 - Still not committed to git.
 
 Next: EE exception vectors + syscall dispatcher with logging (roadmap phase 2, step 1).
+
+## 2026-12-11 - session 2: new home, version 0.2 (syscall layer)
+
+**Decisions (yours)**
+- Project lives in Software Work/HIKARIPS2BIOS; logs in logs/, releases in releases/.
+- Go ahead with phase 2.
+
+**Done**
+- Moved the repo here from Software Work/Projects/HIKARI BIOS; Desktop log and
+  README moved into logs/ and releases/0.1/. First git commit (419258e).
+- 0.2: EE exception vectors (5), 128-bit register save/restore (LQ/SQ encoded by
+  hand, LLVM lacks them), syscall dispatcher with a 128-name table; unwritten calls
+  are logged once with arguments and caller.
+- Syscalls written: SetGsCrt, FlushCache/iFlushCache (no-op), GsGetIMR, GsPutIMR,
+  _print (small printf), GetMemorySize. Boot now sets video through SetGsCrt.
+- Fixed: SetGsCrt's 3rd argument is 0 = FIELD, 1 = FRAME (PCSX2 agrees).
+- Fixed: run_pcsx2.sh had lost the line creating its settings folder (PCSX2 hung).
+
+**Verified in PCSX2 2.8.2**
+- "BIOS Found: USA v00.20"; PCSX2 logs "Set GS CRTC configuration. NTSC 640x448
+  Interlaced (FRAME)" from our syscall; self-test passed; CreateThread logged as
+  not implemented. Screenshot docs/boot-screen-0.2.png.
+- Note: PCSX2 echoes _print itself, so those lines appear twice in its log.
+
+**Not done**
+- Interrupts (INTC/DMAC handlers), threads, semaphores, TLB mappings for user mode.
+- No ELF loader yet, so Silent Hill 2's real syscall list is still unknown.
+
+**Start next session here**
+- Roadmap phase 2 step 2: threads + semaphores + INTC/DMAC handler syscalls,
+  then the default TLB mappings games expect, then an ELF loader (host: first).

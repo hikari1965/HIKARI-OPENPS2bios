@@ -14,8 +14,10 @@
 // SMODE1 for NTSC: RC=4, LC=32, T1248=1, CMOD=2 (NTSC), SINT=1, SPML=4,
 // CLKSEL=1, NVCK=1, SLCK2=1, VCKSEL=1.
 #define SMODE1_NTSC 0x0000000740824504ull
-// SMODE2: INT=1 (interlaced), FFMD=0 (frame mode, read every line).
-#define SMODE2_INTERLACE_FRAME 0x1ull
+// PAL: same fields with CMOD=3.
+// TODO: check the PAL PLL fields (LC/RC/SPML) against hardware docs.
+#define SMODE1_PAL (SMODE1_NTSC | (3ull << 13))
+#define GS_IMR 0xB2001010u
 
 // PMODE: EN1=1, CRTMD=1, MMOD=1 (use ALP), ALP=0xFF.
 #define PMODE_CIRCUIT1 0xFF25ull
@@ -116,15 +118,25 @@ static u64 xyz(int x, int y)
 	return (u64)((u32)x << 4) | ((u64)((u32)y << 4) << 16);
 }
 
-void gs_init_ntsc(void)
+void gs_set_crt(u32 interlace, u32 mode, u32 field)
 {
+	u32 ffmd = field ? 0 : 1; // SMODE2.FFMD: 1 = read every other line
 	REG32(GS_CSR) = 0x200; // GS reset
-	REG32(GIF_CTRL) = 1;   // GIF reset
-	REG32(D_CTRL) |= 1;    // DMAE: enable the DMAC
+	write64(GS_SMODE1, mode == 3 ? SMODE1_PAL : SMODE1_NTSC);
+	write64(GS_SMODE2, (u64)(interlace & 1) | ((u64)ffmd << 1));
+}
+
+void gs_put_imr(u64 imr)
+{
+	write64(GS_IMR, imr);
+}
+
+void gs_init_draw(void)
+{
+	REG32(GIF_CTRL) = 1; // GIF reset
+	REG32(D_CTRL) |= 1;  // DMAE: enable the DMAC
 
 	write64(GS_PMODE, PMODE_CIRCUIT1);
-	write64(GS_SMODE1, SMODE1_NTSC);
-	write64(GS_SMODE2, SMODE2_INTERLACE_FRAME);
 	write64(GS_DISPFB1, dispfb(0, FB_WIDTH_PAGES, 0 /* PSMCT32 */));
 	// 640 wide at MAGH=3 means 2560 VCK; 448 lines in frame mode.
 	write64(GS_DISPLAY1, display(636, 50, 3, 0, GS_WIDTH * 4 - 1, GS_HEIGHT - 1));
