@@ -188,17 +188,43 @@ static s32 sys_print(ee_frame_t *f)
 	return 0;
 }
 
+
+// --- Program-installed handlers (SetSyscall) --------------------------------
+
+// SetSyscall(n, fn) replaces syscall n with a program's own function, run in
+// kernel mode. SDK libraries use it to run short pieces of code with kernel
+// rights. Numbers 0-255 are kept; others are ignored.
+#define USER_SYSCALLS 256
+static u32 user_table[USER_SYSCALLS];
+
+static s32 sys_SetSyscall(ee_frame_t *f)
+{
+	u32 n = arg(f, 0), fn = arg(f, 1);
+	if (n < USER_SYSCALLS)
+		user_table[n] = fn;
+	else
+		sio_puts("SetSyscall: number above 255 ignored\n");
+	return 0;
+}
+
+void syscalls_reset_user(void)
+{
+	for (u32 i = 0; i < USER_SYSCALLS; i++)
+		user_table[i] = 0;
+}
+
+// --- Dispatcher -------------------------------------------------------------
+
 static const syscall_fn table[NUM_SYSCALLS] = {
 	[2] = sys_SetGsCrt,
 	[100] = sys_FlushCache,
 	[104] = sys_FlushCache, // iFlushCache
 	[112] = sys_GsGetIMR,
 	[113] = sys_GsPutIMR,
+	[116] = sys_SetSyscall,
 	[117] = sys_print,
 	[127] = sys_GetMemorySize,
 };
-
-// --- Dispatcher -------------------------------------------------------------
 
 static u8 reported[NUM_SYSCALLS + 1];
 
@@ -236,7 +262,12 @@ static void trace(s32 number, u32 n, const ee_frame_t *f, u32 thread)
 	sio_puts("[trace] th");
 	sio_puthex(thread);
 	sio_puts(number < 0 ? " i " : "   ");
-	sio_puts(syscall_name(n));
+	if (n < USER_SYSCALLS && user_table[n]) {
+		sio_puts("user#");
+		sio_puthex(n);
+	} else {
+		sio_puts(syscall_name(n));
+	}
 	sio_puts("(");
 	for (int i = 0; i < 4; i++) {
 		sio_puthex(syscall_arg(f, i));
@@ -260,7 +291,10 @@ void syscall_dispatch(ee_frame_t *f)
 
 	int handled = 0;
 
-	if (n < NUM_SYSCALLS && table[n]) {
+	if (n < USER_SYSCALLS && user_table[n]) {
+		result = ee_call_user_syscall(user_table[n], f->gpr[28].w[0], f);
+		handled = 1;
+	} else if (n < NUM_SYSCALLS && table[n]) {
 		result = table[n](f);
 		handled = 1;
 	}
@@ -270,6 +304,8 @@ void syscall_dispatch(ee_frame_t *f)
 		result = sys_intc_call(n, f, &handled);
 	if (!handled)
 		result = sys_exec_call(n, f, &handled);
+	if (!handled)
+		result = sys_sif_call(n, f, &handled);
 	if (!handled)
 		report_missing(number, n, f);
 

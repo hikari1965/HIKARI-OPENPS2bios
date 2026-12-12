@@ -8,17 +8,18 @@ firmware: see `docs/CLEAN-ROOM.md`.
 
 ![HIKARI BIOS 0.3 boot screen in PCSX2](docs/boot-screen-0.3.png)
 
-## Status: 0.4 (December 2026)
+## Status: 0.5 (December 2026)
 
 | Works | Not yet |
 |---|---|
-| PCSX2 2.8.2 accepts the ROM ("USA v00.40") | IOP kernel (the IOP is parked) |
+| PCSX2 2.8.2 accepts the ROM ("USA v00.50") | IOP kernel (the IOP is parked) |
 | Own reset code splits the EE and IOP boot paths | EE syscalls, threads, interrupts |
 | EE kernel loads from ROMDIR, sets up the GS, draws the boot screen | Disc boot, memory cards, controllers |
 | Debug text on PCSX2's EE console | Any game or homebrew |
 | EE exceptions + syscall dispatcher; unwritten syscalls are logged | Alarms, timers |
 | Threads, semaphores, INTC/DMAC interrupt handlers (VBlank tested) | SIF (EE-IOP link) |
 | TLB address map; ELF loading from rom0: with ExecPS2/LoadExecPS2 | Loading from disc (needs the IOP) |
+| SetSyscall, SIF registers, OSD config: all EE calls Silent Hill 2 makes before the IOP | IOP kernel and modules |
 
 The plan to reach playable games is in `docs/ROADMAP.md`.
 
@@ -48,7 +49,7 @@ make BOOTELF=x.elf  # pack another ELF as rom0:BOOTELF (local experiments)
 ## Using it in PCSX2
 
 Copy `build/hikari-bios.bin` into PCSX2's BIOS folder and select
-"USA v00.40" in Settings > BIOS. Version 0.4 shows its boot screen and runs its built-in test program.
+"USA v00.50" in Settings > BIOS. Version 0.5 shows its boot screen and runs its built-in test program.
 
 ## Layout
 

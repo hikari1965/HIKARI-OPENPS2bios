@@ -185,6 +185,31 @@ ee_call_with_gp:
 	jr	$ra
 	addiu	$sp, $sp, 32
 
+# s32 ee_call_user_syscall(u32 fn, u32 gp, const ee_frame_t *f)
+# Calls a handler a program installed with SetSyscall, in kernel mode, with
+# the caller's arguments (a0-a3, t0-t3) and $gp. Returns its v0.
+	.globl	ee_call_user_syscall
+ee_call_user_syscall:
+	addiu	$sp, $sp, -32
+	sw	$ra, 28($sp)
+	sw	$gp, 24($sp)
+	move	$t9, $a0
+	move	$gp, $a1
+	move	$v0, $a2
+	lw	$a0, 4*16($v0)
+	lw	$a1, 5*16($v0)
+	lw	$a2, 6*16($v0)
+	lw	$a3, 7*16($v0)
+	lw	$t0, 8*16($v0)
+	lw	$t1, 9*16($v0)
+	lw	$t2, 10*16($v0)
+	jalr	$t9
+	lw	$t3, 11*16($v0)
+	lw	$gp, 24($sp)
+	lw	$ra, 28($sp)
+	jr	$ra
+	addiu	$sp, $sp, 32
+
 # A thread function that returns lands here: ExitThread.
 	.globl	ee_thread_exit_stub
 ee_thread_exit_stub:

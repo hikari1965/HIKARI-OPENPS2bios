@@ -57,6 +57,7 @@ static s32 load_exec(ee_frame_t *f, const char *path, s32 argc, const char *cons
 	sio_puthex(entry);
 	sio_putc('\n');
 	intc_reset();
+	syscalls_reset_user();
 	threads_exec(f, entry, 0, n, args);
 	return 0; // not seen by the caller: the frame now belongs to the new program
 }
@@ -69,6 +70,7 @@ s32 sys_exec_call(u32 n, ee_frame_t *f, int *handled)
 		return load_exec(f, (const char *)A(0), (s32)A(1), (const char *const *)A(2));
 	case 7: // ExecPS2(entry, gp, argc, argv)
 		intc_reset();
+		syscalls_reset_user();
 		threads_exec(f, A(0), A(1), (s32)A(2), (const char *const *)A(3));
 		return 0;
 	}

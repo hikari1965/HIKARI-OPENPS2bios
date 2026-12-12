@@ -105,9 +105,14 @@ void threads_exec(ee_frame_t *f, u32 entry, u32 gp, s32 argc, const char *const 
 void intc_dispatch(ee_frame_t *f);
 s32 sys_intc_call(u32 n, ee_frame_t *f, int *handled);
 void intc_reset(void);
+void syscalls_reset_user(void);
 
 // Program loading (src/ee/exec.c) and the TLB (src/ee/tlb.c)
 s32 sys_exec_call(u32 n, ee_frame_t *f, int *handled);
+s32 ee_call_user_syscall(u32 fn, u32 gp, const ee_frame_t *f);
+
+// SIF and system configuration (src/ee/sif.c)
+s32 sys_sif_call(u32 n, ee_frame_t *f, int *handled);
 u32 tlb_init(void);
 
 #endif

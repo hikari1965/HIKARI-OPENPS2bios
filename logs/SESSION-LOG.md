@@ -103,3 +103,26 @@ handler's return value; DisableDispatchThread is a no-op; cache ops are no-ops.
 
 **Start next session here**
 - TLB set-up for game memory (kuseg RAM etc.), SetAlarm, then an ELF loader.
+
+## 2026-12-11 - session 4: versions 0.4 and 0.5 (TLB, ELF loader, SH2 EE calls)
+
+**Done**
+- 0.4: TLB address map (RAM cached/uncached/accelerated, scratchpad, I/O,
+  VU, GS); ELF loader; ExecPS2/LoadExecPS2 from rom0:; SetupThread passes
+  argc/argv the way SDK start-up code expects; kernel state reset on exec.
+- Our own test program tests/ee/usertest, packed as rom0:BOOTELF and run
+  after the kernel self-test (args, heap, mirrors, scratchpad, I/O, FPU
+  across a thread switch). Result: USERTEST: PASS.
+- make TRACE=1 (log every syscall), make BOOTELF=x (pack another ELF).
+- Local, uncommitted experiment: Silent Hill 2's main ELF from the user's
+  disc packed as rom0:BOOTELF. It ran on our kernel until SIF start-up.
+- 0.5: implemented everything it asked for on the way: SetSyscall (with
+  calls into program-installed handlers), Get/SetOsdConfigParam,
+  SifSetReg/SifGetReg, SifSetDChain. Details in docs/targets/silent-hill-2.md.
+
+**Verified in PCSX2 2.8.2**: self-test passed, USERTEST: PASS (0.4 and 0.5).
+Silent Hill 2 trace: no unimplemented EE calls before it polls SMFLAG.
+
+**Start next session here**
+- Phase 2 step 3: an IOP kernel (our own reset path for the IOP CPU),
+  SIF hand-shake (set SMFLAG), then SIF RPC and module loading.

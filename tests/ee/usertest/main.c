@@ -48,6 +48,11 @@ static void check(int ok, const char *what)
 		failures++;
 }
 
+static s32 add_in_kernel(s32 a, s32 b)
+{
+	return a + b;
+}
+
 static void worker(u32 arg)
 {
 	volatile float a = 2.25f, b = (float)arg;
@@ -80,6 +85,13 @@ int main(int argc, char **argv)
 	sys(34, (u32)tid, 4, 0, 0); // StartThread(tid, 4); main (priority 0) keeps running
 	sys(68, (u32)done_sema, 0, 0, 0); // WaitSema: lets the worker run
 	check(worker_result == 9.0f && mine * 2.0f == 3.0f, "FPU values across a thread switch");
+
+	// SetSyscall: install our own handler as syscall 200 and call it.
+	sys(116, 200, (u32)add_in_kernel, 0, 0);
+	check(sys(200, 40, 2, 0, 0) == 42, "SetSyscall handler runs with arguments");
+	u32 osd = 0;
+	sys(75, (u32)&osd, 0, 0, 0); // GetOsdConfigParam
+	check(((osd >> 16) & 31) == 1, "GetOsdConfigParam: language English");
 
 	if (failures)
 		print("USERTEST: FAIL (%d)\n", failures, 0);

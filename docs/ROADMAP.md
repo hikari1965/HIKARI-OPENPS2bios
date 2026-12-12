@@ -6,7 +6,7 @@ research report", December 2026). Each phase has a pass test.
 | # | Phase | Contents | Pass test | State |
 |---|---|---|---|---|
 | 1 | Tooling | ROMDIR packer, ROMVER, 4 MiB image, PCSX2 runner, log capture | PCSX2 lists the ROM as a BIOS and boots it | **Done (0.1)** |
-| 2 | Boot to homebrew | EE kernel syscalls (threads, semaphores, interrupts, DMA handlers, SIF), IOP kernel (SYSMEM, LOADCORE, INTRMAN, THBASE), SIF, EELOAD | ps2sdk samples and uLaunchELF run | **In progress (0.4: + TLB, ELF loader)** |
+| 2 | Boot to homebrew | EE kernel syscalls (threads, semaphores, interrupts, DMA handlers, SIF), IOP kernel (SYSMEM, LOADCORE, INTRMAN, THBASE), SIF, EELOAD | ps2sdk samples and uLaunchELF run | **In progress (0.5: EE side ready up to SIF; next: IOP)** |
 | 3 | Boot to disc | CDVDMAN/CDVDFSV, SYSTEM.CNF parsing, LoadExecPS2 with arguments | Games reach the title screen | |
 | 4 | IOP reboot done properly | UDNL loads and links the game's own IOPRP modules | Large compatibility jump | |
 | 5 | Playable games | MCMAN/MCSERV, PADMAN/SIO2MAN, NVM language and clock | Play and save in a 20-game test set | |

@@ -6,9 +6,9 @@
 # to use whatever is on PATH.
 
 NAME := hikari-bios
-VERSION := 0.4
+VERSION := 0.5
 # ROMVER: version digits, region (A = USA), console type (C = retail), date.
-ROMVER_VERSION := 0040
+ROMVER_VERSION := 0050
 REGION := A
 ROMVER := $(ROMVER_VERSION)$(REGION)C$(shell date +%Y%m%d)
 
@@ -45,7 +45,7 @@ USER_CFLAGS := --target=mipsel-none-elf -mabi=32 -mno-abicalls -fno-pic -march=m
 
 RESET_SRC := src/reset/reset.S src/reset/reset_ee.c src/common/romdir.c src/common/libc.c
 EE_SRC := src/ee/start.S src/ee/vectors.S src/ee/exception.c src/ee/syscall.c src/ee/thread.c src/ee/intc.c \
-          src/ee/tlb.c src/ee/elf.c src/ee/exec.c src/ee/main.c src/ee/sio.c src/ee/gs.c src/ee/font.c \
+          src/ee/tlb.c src/ee/elf.c src/ee/exec.c src/ee/sif.c src/ee/main.c src/ee/sio.c src/ee/gs.c src/ee/font.c \
           src/common/romdir.c src/common/libc.c
 
 RESET_OBJ := $(patsubst %,$(BUILD)/reset/%.o,$(RESET_SRC))

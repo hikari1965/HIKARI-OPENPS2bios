@@ -62,3 +62,27 @@ disassembled (docs/CLEAN-ROOM.md). Result on retail BIOS: main menu
 | Survives both IOP reboots | UDNL/IOPRP handling, LOADCORE linking, the library versions above | 4 |
 | Logos and main menu | Game IRX modules (sound, pad), GS/VSync syscalls | 4-5 |
 | Play and save | MCMAN/MCSERV path, pad, NVM language/clock | 5 |
+
+## On HIKARI BIOS (0.5, local trace, 2026-12-11)
+
+How: `make TRACE=1 BOOTELF=build/local/SLUS_202.28` packs the game's main
+program (extracted from the user's own disc, never committed) as
+rom0:BOOTELF, and the kernel logs every syscall. Observation only.
+
+EE kernel calls, in order, until the game needs the IOP:
+1. SetupThread, SetupHeap, CreateSema x2.
+2. SetSyscall used to install the game's own kernel-mode helpers: 0x83, then
+   0x5A (a copy routine) to place code at 0x80076000 and 0x80075000, then
+   0x5B to compute entry points in that code, installed as syscalls 0xFC-0xFF,
+   0x08, 0x54-0x59. One request (0x12C) is above 255 and ignored.
+   **Consequence:** kernel RAM 0x80075000-0x80076FFF must be free once a
+   program runs. HIKARI only uses it for the boot stack, before ExecPS2.
+3. A helper thread (CreateThread/StartThread/WaitSema), Get/SetOsdConfigParam.
+4. ChangeThreadPriority, semaphores, AddIntcHandler for causes 2 and 3
+   (VBlank start/end), with iReferSemaStatus from the handlers.
+5. SIF start-up: SifSetDChain, AddDmacHandler(5), EnableDmac(5),
+   SifGetReg(0x80000000), then polls SifGetReg(4) (SMFLAG) waiting for the
+   IOP to say it is ready. **This is where it stops today.**
+
+Next requirement: an IOP kernel that boots, sets SMFLAG, and answers SIF
+RPC (then the module set listed above, loaded from cdrom0:).
