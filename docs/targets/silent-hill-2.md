@@ -65,7 +65,7 @@ disassembled (docs/CLEAN-ROOM.md). Result on retail BIOS: main menu
 
 ## On HIKARI BIOS (0.5, local trace, 2026-12-11)
 
-How: `make TRACE=1 BOOTELF=build/local/SLUS_202.28` packs the game's main
+How: `tests/trace_sh2.sh (make TRACE=1 BOOTELF=local/SLUS_202.28)` packs the game's main
 program (extracted from the user's own disc, never committed) as
 rom0:BOOTELF, and the kernel logs every syscall. Observation only.
 

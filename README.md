@@ -58,7 +58,8 @@ Copy `build/hikari-bios.bin` into PCSX2's BIOS folder and select
 | `src/common/` | Shared code: ROMDIR lookup, minimal libc |
 | `include/hikari/` | Headers, EE hardware register map |
 | `tools/mkrom.py` | ROM image packer (RESET, ROMDIR, EXTINFO, ROMVER, files) |
-| `tests/` | ROM checker, PCSX2 runner, game tracer, `ee/usertest` (program run as rom0:BOOTELF) |
+| `tests/` | ROM checker, PCSX2 runner, game tracers (`trace_game.sh` retail BIOS, `trace_sh2.sh` ours), `ee/usertest` |
 | `docs/` | Roadmap, clean-room rules, ROM layout, target games (`docs/targets/`) |
-| `logs/` | Session logs: what was done, decided, verified, and where to start next |
+| `logs/` | `HANDOFF.md` (start here: state, how to resume, next steps) and `SESSION-LOG.md` (every session) |
+| `local/` | Private experiments with your own game files (git-ignored) |
 | `releases/` | Finished ROMs with a short README per version |

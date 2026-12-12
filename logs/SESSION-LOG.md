@@ -160,3 +160,18 @@ check was confirmed to fail on the old code.
 - IOP RPC layer: answer RPC_BIND / RPC_CALL (RPC_END replies), a server
   table; first server: CD/DVD start-up (0x80000592), then the CD/DVD
   services, sector reads and ISO 9660, module loading and IOP reboot.
+
+## 2026-12-12 - session 5 close: paused here
+
+Stopped at the user's request after 0.6. Made the work easy to resume:
+- `logs/HANDOFF.md`: current state, 3 commands to resume, environment,
+  next steps in order, open TODOs, gotchas. **Read it first next time.**
+- `tests/trace_sh2.sh`: one command for the local Silent Hill 2 trace
+  (extracts the game program with the new `tools/iso_extract.py`, builds
+  with TRACE=1, runs PCSX2, prints where the game stops).
+- Private files moved from `build/local/` to `local/` (git-ignored), so
+  `make clean` no longer deletes them.
+
+Checked before stopping: `make run` gives USERTEST: PASS; `trace_sh2.sh`
+shows Silent Hill 2 waiting in WaitSema after binding RPC server
+0x80000592, the EE idle. Next: the IOP RPC layer (HANDOFF.md, step 1).
