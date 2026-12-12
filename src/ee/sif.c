@@ -156,6 +156,10 @@ s32 sys_sif_call(u32 n, ee_frame_t *f, int *handled)
 		if (A(0))
 			*(volatile u32 *)A(0) = osd_config;
 		return 0;
+	case 107: // SifStopDma: stop SIF0 reception (before an IOP reset)
+		REG32(D5_CHCR) = 0;
+		REG32(D5_QWC) = 0;
+		return 0;
 	case 118: // SifDmaStat(id)
 		return sif_dma_stat(A(0));
 	case 119: // SifSetDma(transfers, count)

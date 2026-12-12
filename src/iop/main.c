@@ -14,6 +14,8 @@ void iop_main(void)
 	iop_puts("HIKARI BIOS " HB_VERSION ": IOP kernel started\n");
 	sif_init();
 	rpc_init();
+	cdvd_init();
+	loadfile_init();
 	sif_cmd_init();
 	for (;;)
 		sif_poll();

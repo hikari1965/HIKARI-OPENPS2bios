@@ -49,6 +49,13 @@ static s32 load_exec(ee_frame_t *f, const char *path, s32 argc, const char *cons
 
 	// argv[0] is the path, as with the retail kernel's ELF loader.
 	args[0] = path;
+#ifdef HB_BOOT_ARGV0
+	// Experiments (make BOOTARGV0=...): a disc's program packed as
+	// rom0:BOOTELF sees the path a real disc boot gives it, because games
+	// choose CD or development-host file access from argv[0].
+	if (starts_with(path, "rom0:BOOTELF"))
+		args[0] = HB_BOOT_ARGV0;
+#endif
 	s32 n = 1;
 	for (s32 i = 0; i < argc && n <= MAX_ARGS; i++)
 		args[n++] = argv[i];

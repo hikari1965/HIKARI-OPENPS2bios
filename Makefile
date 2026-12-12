@@ -28,11 +28,20 @@ CFLAGS := --target=mipsel-none-elf -mabi=32 -mno-abicalls -fno-pic \
           -Wall -Wextra -Werror -Iinclude -DHB_VERSION='"$(VERSION)"'
 LDFLAGS := -m elf32ltsmip --gc-sections --no-warn-mismatch
 
-# make TRACE=1 logs every EE syscall. BOOTELF=path packs another ELF as
+# make TRACE=1 logs every EE syscall and IOP RPC call. BOOTELF=path packs another ELF as
 # rom0:BOOTELF (default: our own user test program).
 ifeq ($(TRACE),1)
-CFLAGS += -DHB_TRACE_SYSCALLS
+CFLAGS += -DHB_TRACE_SYSCALLS -DHB_TRACE_RPC
 BUILD := build/trace
+endif
+# PROBE_SEMA=n (with TRACE=1): print registers and stack of threads entering
+# WaitSema(n), to see what a waiting loop polls.
+ifneq ($(PROBE_SEMA),)
+CFLAGS += -DHB_PROBE_SEMA=$(PROBE_SEMA)
+endif
+# BOOTARGV0=text: argv[0] for rom0:BOOTELF (experiments with disc programs).
+ifneq ($(BOOTARGV0),)
+CFLAGS += -DHB_BOOT_ARGV0='"$(BOOTARGV0)"'
 endif
 BOOTELF ?= $(BUILD)/usertest.elf
 
@@ -48,7 +57,7 @@ EE_SRC := src/ee/start.S src/ee/vectors.S src/ee/exception.c src/ee/syscall.c sr
           src/ee/tlb.c src/ee/elf.c src/ee/exec.c src/ee/sif.c src/ee/main.c src/ee/sio.c src/ee/gs.c src/ee/font.c \
           src/common/romdir.c src/common/libc.c
 
-IOP_SRC := src/iop/start.S src/iop/main.c src/iop/sif.c src/iop/rpc.c src/iop/tty.c src/common/libc.c
+IOP_SRC := src/iop/start.S src/iop/main.c src/iop/sif.c src/iop/rpc.c src/iop/cdvd.c src/iop/loadfile.c src/iop/tty.c src/common/libc.c
 
 RESET_OBJ := $(patsubst %,$(BUILD)/reset/%.o,$(RESET_SRC))
 IOP_OBJ := $(patsubst %,$(BUILD)/iop/%.o,$(IOP_SRC))

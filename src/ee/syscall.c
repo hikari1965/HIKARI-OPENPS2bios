@@ -256,8 +256,54 @@ static void report_missing(s32 number, u32 n, const ee_frame_t *f)
 #define TRACE_RECENT 8
 static u32 traced, recent[TRACE_RECENT], recent_pos, skipped;
 
+// Probe (trace builds): registers and stack of a thread entering
+// WaitSema(HB_PROBE_SEMA) (thread 3 for now), to see what a waiting loop polls.
+#ifdef HB_PROBE_SEMA
+static void probe(u32 n, const ee_frame_t *f, u32 thread)
+{
+	static int shown;
+	if (n != 68 || syscall_arg(f, 0) != HB_PROBE_SEMA || shown >= 6 || thread != 3)
+		return;
+	shown++;
+	sio_puts("[probe] thread ");
+	sio_puthex(thread);
+	for (int r = 16; r <= 23; r++) { // s0-s7
+		sio_puts(r == 16 ? " s0-s7" : "");
+		sio_putc(' ');
+		sio_puthex(f->gpr[r].w[0]);
+	}
+	sio_puts(" sp ");
+	sio_puthex(f->gpr[29].w[0]);
+	sio_puts(" fp ");
+	sio_puthex(f->gpr[30].w[0]);
+	sio_puts("\n[probe] stack");
+	const volatile u32 *sp = (const volatile u32 *)(f->gpr[29].w[0] | 0x80000000u);
+	for (int i = 0; i < 24; i++) {
+		sio_putc(' ');
+		sio_puthex(sp[i]);
+	}
+	sio_putc('\n');
+	for (int r = 16; r <= 18; r += 2) { // memory at s0 and s2
+		u32 base = f->gpr[r].w[0];
+		if (base < 0x00100000u || base >= 0x02000000u)
+			continue;
+		sio_puts("[probe] mem ");
+		sio_puthex(base);
+		const volatile u32 *m = (const volatile u32 *)(base | 0x80000000u);
+		for (int i = 0; i < 24; i++) {
+			sio_putc(' ');
+			sio_puthex(m[i]);
+		}
+		sio_putc('\n');
+	}
+}
+#endif
+
 static void trace(s32 number, u32 n, const ee_frame_t *f, u32 thread)
 {
+#ifdef HB_PROBE_SEMA
+	probe(n, f, thread);
+#endif
 	if (traced >= TRACE_LIMIT || n == 117 /* _print: shown anyway */)
 		return;
 	u32 key = (u32)number ^ (f->gpr[31].w[0] << 8);

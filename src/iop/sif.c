@@ -82,6 +82,7 @@ void sif_cmd_init(void)
 	memset(rx_buf, 0, sizeof(rx_buf));
 	REG32(IOP_SIF_SMCOM) = iop_phys(rx_buf); // the EE sends commands here
 	REG32(IOP_SIF_SMFLAG) = SIF_STAT_CMDINIT;
+	REG32(IOP_SIF_SMFLAG) = SIF_STAT_BOOTEND; // boot finished
 	iop_puts("SIF: command buffer at ");
 	iop_puthex(iop_phys(rx_buf));
 	iop_putc('\n');
@@ -139,6 +140,32 @@ static void set_ee_sreg(u32 index, u32 value)
 	sif_send_cmd(CMD_SET_SREG, pkt, sizeof(pkt), 0, 0, 0);
 }
 
+// RESET_CMD: the EE asks for an IOP reboot, usually "rom0:UDNL <image>" with
+// an IOPRP image from the disc that replaces kernel modules. Loading Sony
+// modules needs the module loader (roadmap phase 4), so for now this is a
+// soft reboot: forget the EE's command buffer and announce a fresh boot.
+// Packet: header, argument length, mode, argument text.
+static void iop_reset(const u32 *pkt)
+{
+	char arg[81];
+	u32 len = pkt[4] < 80 ? pkt[4] : 80;
+	memcpy(arg, &pkt[6], len);
+	arg[len] = 0;
+	iop_puts("SIF: IOP reset requested, mode ");
+	iop_puthex(pkt[5]);
+	iop_puts(", image \"");
+	iop_puts(arg);
+	iop_puts("\" (soft reboot: image not loaded yet)\n");
+
+	while (REG32(IOP_DMA_CHCR(IOP_DMA9)) & IOP_DMA_BUSY) {
+	}
+	ee_cmd_buf = 0;
+	memset(sregs, 0, sizeof(sregs));
+	// The EE cleared SIFINIT, CMDINIT and BOOTEND; a new IOP sets them again.
+	REG32(IOP_SIF_SMFLAG) = SIF_STAT_SIFINIT;
+	sif_cmd_init();
+}
+
 static void handle(const u32 *pkt)
 {
 	const cmd_header_t *h = (const cmd_header_t *)pkt;
@@ -162,6 +189,9 @@ static void handle(const u32 *pkt)
 			iop_puts("SIF: RPC ready\n");
 			set_ee_sreg(0, 1);
 		}
+		return;
+	case CMD_RESET_CMD:
+		iop_reset(pkt);
 		return;
 	case CMD_RPC_BIND:
 		rpc_bind(pkt);

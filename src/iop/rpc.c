@@ -114,6 +114,24 @@ void rpc_call(const u32 *pkt)
 		reply_end(pkt, CMD_RPC_CALL, 0, 0, 0, 0);
 		return;
 	}
+#ifdef HB_TRACE_RPC
+	{ // make TRACE=1: log calls (the first 300)
+		static u32 logged;
+		if (logged++ < 300) {
+			iop_puts("RPC: call ");
+			iop_puthex(s->sid);
+			iop_puts(" function ");
+			iop_puthex(fno);
+			iop_puts(" send ");
+			iop_puthex(send_size);
+			iop_puts(" recv ");
+			iop_puthex(recv_size);
+			iop_puts(" mode ");
+			iop_puthex(pkt[12]);
+			iop_putc('\n');
+		}
+	}
+#endif
 	void *result = s->func(fno, s->buf, (int)send_size);
 	if (!recvbuf || !recv_size)
 		result = 0;

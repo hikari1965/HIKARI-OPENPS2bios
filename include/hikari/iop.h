@@ -22,4 +22,10 @@ int rpc_register(u32 sid, rpc_func_t func, void *buf, void *cbuf);
 void rpc_bind(const u32 *pkt);
 void rpc_call(const u32 *pkt);
 
+// CD/DVD servers (src/iop/cdvd.c)
+void cdvd_init(void);
+
+// LOADFILE server (src/iop/loadfile.c)
+void loadfile_init(void);
+
 #endif

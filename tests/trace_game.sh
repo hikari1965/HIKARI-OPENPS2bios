@@ -31,7 +31,8 @@ python3 -I "$HERE/ini_set.py" "$INIS/PCSX2.ini" \
 	"Logging.EnableSystemConsole=false" "Logging.EnableFileLogging=true" \
 	"Logging.EnableVerbose=true" "Logging.EnableEEConsole=true" "Logging.EnableIOPConsole=true" \
 	"EmuCore/TraceLog.Enabled=true" "EmuCore/TraceLog.EE.bios=true" \
-	"EmuCore/TraceLog.IOP.bios=true"
+	"EmuCore/TraceLog.IOP.bios=true" \
+	"EmuCore/GS.Renderer=$([ "${GS_NULL:-0}" = 1 ] && echo 11 || echo -1)"
 
 rm -f "$OUT/trace.log" "$OUT/screenshot.png"
 "$PCSX2" -datapath "$DATA" -logfile "$OUT/trace.log" -nogui -fastboot -- "$DISC" &
