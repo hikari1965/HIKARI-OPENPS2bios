@@ -1,0 +1,64 @@
+# Target game: Silent Hill 2 (NTSC-U, SLUS-202.28)
+
+Black-box observations from booting the game in PCSX2 2.8.2 on a retail
+SCPH-39001 BIOS (v1.60, dumped by the user) on 2026-12-11. Only the game's
+requests and PCSX2's own HLE log lines were recorded; the BIOS was not
+disassembled (docs/CLEAN-ROOM.md). Result on retail BIOS: main menu
+("NEW GAME / OPTION") reached within about 90 seconds, fast boot on.
+
+## Disc facts
+
+| Item | Value |
+|---|---|
+| SYSTEM.CNF | `BOOT2 = cdrom0:\SLUS_202.28;1`, `VER = 2.01`, `VMODE = NTSC` |
+| Main ELF | 3,147,928 bytes, one load segment 0x00100000-0x002FF600, entry 0x00100008, gp 0 |
+| PCSX2 CRC | FE06A030 (PCSX2's GameDB has 4 patches and an EE cycle-rate speedhack for it) |
+
+## What the game asks of the BIOS, in order
+
+1. **Boot.** The BIOS reads SYSTEM.CNF and loads the BOOT2 ELF from cdrom0
+   (needs CDVDMAN, CDVDFSV and an ISO9660 reader on the IOP), then restarts
+   the EE kernel state without clearing memory and jumps to the entry point.
+2. **IOP reboot #1 (update).** The game asks the IOP to reboot with an
+   updated module set (an IOPRP image from the disc). Modules registered
+   afterwards: CDVDMAN, SECRMAN, SIO2MAN, MCMAN.
+3. **IOP reboot #2.** A second reboot brings newer kernel libraries:
+   IOMAN 1.04, MODLOAD 1.05, SYSCLIB 1.03, TIMRMAN 1.02, STDIO 1.03, then
+   SIFCMD, CDVDMAN, CDVDFSV, SECRMAN, EESYNC. Our IOP kernel must provide
+   these library names and versions (or newer), with the same exports.
+4. **Game modules from disc** (`LoadModule` on cdrom0), in order:
+
+| # | Module | Library registered | Purpose |
+|---|---|---|---|
+| 1 | IOPMODULES/SIO2MAN.IRX | sio2man 2.03 | SIO2 bus |
+| 2 | IOPMODULES/PADMAN.IRX | padman 2.03 | Controllers |
+| 3 | IOPMODULES/MCMAN.IRX | mcman 2.06 | Memory card driver (returns 2 = stay resident, no exports needed by load) |
+| 4 | IOPMODULES/MCSERV.IRX | mcserv 2.01 | Memory card RPC server |
+| 5 | IOPMODULES/LIBSD.IRX | libsd 1.05 | SPU2 sound library |
+| 6 | IOPMODULES/SDRDRV.IRX | sdrdrv 1.01 | Sound RPC driver |
+| 7 | IOPSOUND/SD_CD.IRX | sd_cd 1.02 | Game's CD sound streaming |
+| 8 | IOPSOUND/SDSTR.IRX | sdstr 2.05 | Sound streaming |
+| 9 | IOPSOUND/SOUNDCD.IRX | (none) | Game sound driver |
+
+   Because the game ships its own pad, memory card and sound modules, the
+   BIOS must load and link the game's IRX files correctly (roadmap phase 4)
+   rather than substitute built-in versions.
+5. **Video.** The game sets NTSC 640x448 interlaced, FIELD mode (seen by
+   PCSX2 through `SetGsCrt`, about 7.5 s after boot).
+6. **Controller.** Pad initialised as DualShock 2 with analog lock and
+   pressure-sensitive buttons enabled.
+7. **EE syscalls.** The ELF statically links the full syscall stub library
+   (numbers 0-131 and the negative interrupt-context variants), so a static
+   scan cannot say which are used. Next step: log them at run time from
+   HIKARI BIOS's own syscall dispatcher. `SetSyscall` (116) appears 6
+   times: the game's SDK installs its own syscall entries, which the
+   kernel must support.
+
+## Milestones for HIKARI BIOS
+
+| Milestone | Needs | Roadmap phase |
+|---|---|---|
+| ELF loads and runs | IOP CDVD + ISO9660, SIF, EELOAD-style loader, EE syscalls | 2-3 |
+| Survives both IOP reboots | UDNL/IOPRP handling, LOADCORE linking, the library versions above | 4 |
+| Logos and main menu | Game IRX modules (sound, pad), GS/VSync syscalls | 4-5 |
+| Play and save | MCMAN/MCSERV path, pad, NVM language/clock | 5 |

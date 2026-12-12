@@ -1,0 +1,48 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# HIKARI BIOS - boot a ROM in PCSX2 with a private settings folder, then
+# print the EE/IOP console log. Your normal PCSX2 settings are not touched.
+#
+#   tests/run_pcsx2.sh [rom] [seconds]
+#   PCSX2=/path/to/PCSX2 tests/run_pcsx2.sh        (default: /Applications)
+#   SCREENSHOT=path.png tests/run_pcsx2.sh         (grab the screen first)
+
+set -euo pipefail
+ROM="$(cd "$(dirname "${1:-build/hikari-bios.bin}")" && pwd)/$(basename "${1:-build/hikari-bios.bin}")"
+SECONDS_TO_RUN="${2:-8}"
+PCSX2="${PCSX2:-/Applications/PCSX2.app/Contents/MacOS/PCSX2}"
+DATA="$(dirname "$ROM")/pcsx2-data"
+INIS="$DATA/PCSX2/inis"   # PCSX2 adds its own PCSX2 folder under -datapath
+LOG="$DATA/hikari-run.log"
+
+# Let PCSX2 write a complete default config once, then set only our keys
+# (a hand-written partial config is rejected as "wrong version").
+if [ ! -f "$INIS/PCSX2.ini" ]; then
+	"$PCSX2" -datapath "$DATA" -testconfig >/dev/null 2>&1
+fi
+python3 -I "$(dirname "$0")/ini_set.py" "$INIS/PCSX2.ini" \
+	"UI.SetupWizardIncomplete=false" "UI.ConfirmShutdown=false" \
+	"UI.StartFullscreen=false" \
+	"Folders.Bios=$(dirname "$ROM")" "Filenames.BIOS=$(basename "$ROM")" \
+	"Logging.EnableSystemConsole=false" "Logging.EnableFileLogging=true" \
+	"Logging.EnableVerbose=true" "Logging.EnableEEConsole=true" \
+	"Logging.EnableIOPConsole=true"
+
+rm -f "$LOG"
+"$PCSX2" -datapath "$DATA" -logfile "$LOG" -nogui -bios &
+PID=$!
+sleep "$SECONDS_TO_RUN"
+if [ -n "${SCREENSHOT:-}" ]; then
+	# Capture just the PCSX2 window, even if other windows cover it.
+	WID="$(swift "$(dirname "$0")/window_id.swift" PCSX2 2>/dev/null || true)"
+	if [ -n "$WID" ]; then
+		screencapture -x -o -l "$WID" "$SCREENSHOT" || echo "(screenshot failed)"
+	else
+		screencapture -x "$SCREENSHOT" || echo "(screenshot failed)"
+	fi
+fi
+kill "$PID" 2>/dev/null || true
+wait "$PID" 2>/dev/null || true
+
+echo "--- PCSX2 log ($LOG) ---"
+cat "$LOG" 2>/dev/null || echo "(no log written)"
