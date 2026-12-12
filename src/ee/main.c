@@ -158,6 +158,7 @@ void kmain(void)
 	ee_exceptions_install();
 	threads_init();
 	u32 tlb = tlb_init();
+	sif_boot_init();
 	sio_puts("Exception vectors, threads and TLB (");
 	sio_puthex(tlb);
 	sio_puts(" entries) ready\n");

@@ -77,6 +77,20 @@ ee_frame_t *ee_exception(ee_frame_t *f)
 		f->epc += 4; // resume after SYSCALL (never in a delay slot)
 		syscall_dispatch(f);
 	} else if (f->vector == VEC_INTERRUPT || (f->vector == VEC_COMMON && code == EXC_INT)) {
+#ifdef HB_TRACE_SYSCALLS
+		{ // make TRACE=1: sample where interrupted code runs (finds busy loops)
+			static u32 samples;
+			if (++samples % 128 == 0) {
+				sio_puts("[trace] interrupt: thread ");
+				sio_puthex((u32)threads_current());
+				sio_puts(" epc ");
+				sio_puthex(f->epc);
+				sio_puts(" ra ");
+				sio_puthex(f->gpr[31].w[0]);
+				sio_putc('\n');
+			}
+		}
+#endif
 		intc_dispatch(f);
 	} else {
 		panic(f);

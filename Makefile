@@ -6,9 +6,9 @@
 # to use whatever is on PATH.
 
 NAME := hikari-bios
-VERSION := 0.5
+VERSION := 0.6
 # ROMVER: version digits, region (A = USA), console type (C = retail), date.
-ROMVER_VERSION := 0050
+ROMVER_VERSION := 0060
 REGION := A
 ROMVER := $(ROMVER_VERSION)$(REGION)C$(shell date +%Y%m%d)
 
@@ -43,12 +43,15 @@ USER_CFLAGS := --target=mipsel-none-elf -mabi=32 -mno-abicalls -fno-pic -march=m
                -mhard-float -msingle-float -ffreestanding -fno-builtin -Os -std=gnu11 \
                -Wall -Wextra -Werror -Iinclude
 
-RESET_SRC := src/reset/reset.S src/reset/reset_ee.c src/common/romdir.c src/common/libc.c
+RESET_SRC := src/reset/reset.S src/reset/reset_ee.c src/reset/reset_iop.c src/common/romdir.c src/common/libc.c
 EE_SRC := src/ee/start.S src/ee/vectors.S src/ee/exception.c src/ee/syscall.c src/ee/thread.c src/ee/intc.c \
           src/ee/tlb.c src/ee/elf.c src/ee/exec.c src/ee/sif.c src/ee/main.c src/ee/sio.c src/ee/gs.c src/ee/font.c \
           src/common/romdir.c src/common/libc.c
 
+IOP_SRC := src/iop/start.S src/iop/main.c src/iop/sif.c src/iop/tty.c src/common/libc.c
+
 RESET_OBJ := $(patsubst %,$(BUILD)/reset/%.o,$(RESET_SRC))
+IOP_OBJ := $(patsubst %,$(BUILD)/iop/%.o,$(IOP_SRC))
 EE_OBJ := $(patsubst %,$(BUILD)/ee/%.o,$(EE_SRC))
 
 .PHONY: all clean check run FORCE
@@ -62,6 +65,14 @@ $(BUILD)/reset/%.o: %
 $(BUILD)/ee/%.o: %
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(if $(filter %.c,$<),-G0) -march=mips2 -MMD -MP -c $< -o $@
+
+# The IOP is an R3000A: MIPS-I.
+$(BUILD)/iop/%.o: %
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(if $(filter %.c,$<),-G0) -march=mips1 -MMD -MP -c $< -o $@
+
+$(BUILD)/iopkernel.elf: $(IOP_OBJ) src/iop/iop.ld
+	$(LD) $(LDFLAGS) -T src/iop/iop.ld $(IOP_OBJ) -o $@
 
 $(BUILD)/usertest/%.o: %
 	@mkdir -p $(@D)
@@ -79,9 +90,10 @@ $(BUILD)/eekernel.elf: $(EE_OBJ) src/ee/ee.ld
 $(BUILD)/%.bin: $(BUILD)/%.elf
 	$(OBJCOPY) -O binary $< $@
 
-$(BUILD)/$(NAME).bin: $(BUILD)/reset.bin $(BUILD)/eekernel.bin $(BOOTELF) tools/mkrom.py
+$(BUILD)/$(NAME).bin: $(BUILD)/reset.bin $(BUILD)/eekernel.bin $(BUILD)/iopkernel.bin $(BOOTELF) tools/mkrom.py
 	$(PYTHON) tools/mkrom.py --out $@ --romver $(ROMVER) \
 	  --reset $(BUILD)/reset.bin --file EEKERNEL=$(BUILD)/eekernel.bin \
+	  --file IOPKERNEL=$(BUILD)/iopkernel.bin \
 	  --file BOOTELF=$(BOOTELF)
 	@echo "Built $@ ($(ROMVER))"
 

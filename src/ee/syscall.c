@@ -250,13 +250,32 @@ static void report_missing(s32 number, u32 n, const ee_frame_t *f)
 
 #ifdef HB_TRACE_SYSCALLS
 // make TRACE=1: log every syscall (up to a limit) to the EE console.
-#define TRACE_LIMIT 600
-static u32 traced;
+// Calls repeating one of the last few (number, return address) pairs are
+// counted instead of logged, so polling loops do not flood the log.
+#define TRACE_LIMIT 1500
+#define TRACE_RECENT 8
+static u32 traced, recent[TRACE_RECENT], recent_pos, skipped;
 
 static void trace(s32 number, u32 n, const ee_frame_t *f, u32 thread)
 {
 	if (traced >= TRACE_LIMIT || n == 117 /* _print: shown anyway */)
 		return;
+	u32 key = (u32)number ^ (f->gpr[31].w[0] << 8);
+	for (int i = 0; i < TRACE_RECENT; i++)
+		if (recent[i] == key) {
+			if (++skipped % 256 != 1)
+				return;
+			sio_puts("[trace] (repeating) ");
+			goto print; // show one of every 256 repeats
+		}
+	recent[recent_pos++ % TRACE_RECENT] = key;
+	if (skipped) {
+		sio_puts("[trace] (");
+		sio_puthex(skipped);
+		sio_puts(" repeated calls not shown)\n");
+		skipped = 0;
+	}
+print:
 	if (++traced == TRACE_LIMIT)
 		sio_puts("[trace] limit reached, further calls not logged\n");
 	sio_puts("[trace] th");

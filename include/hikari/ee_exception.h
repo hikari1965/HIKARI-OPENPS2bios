@@ -113,6 +113,7 @@ s32 ee_call_user_syscall(u32 fn, u32 gp, const ee_frame_t *f);
 
 // SIF and system configuration (src/ee/sif.c)
 s32 sys_sif_call(u32 n, ee_frame_t *f, int *handled);
+void sif_boot_init(void);
 u32 tlb_init(void);
 
 #endif

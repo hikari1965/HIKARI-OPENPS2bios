@@ -31,6 +31,12 @@ ee_reset:
 	nop
 
 iop_reset:
-	# The IOP kernel is not written yet (roadmap phase 2). Park the IOP.
+	# Stack at the top of the IOP's 2 MiB RAM (kseg0), until the IOP kernel
+	# sets up its own.
+	lui	$sp, 0x8020
+	addiu	$sp, $sp, -16
+	move	$gp, $zero
+	jal	reset_iop
+	nop
 2:	b	2b
 	nop

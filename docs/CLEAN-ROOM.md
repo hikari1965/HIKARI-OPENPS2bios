@@ -24,3 +24,10 @@ it legal to share. (Not legal advice.)
 
 **Every change** says which sources it used, in the commit message or a
 comment beside the code.
+
+**Sources used so far for the SIF / IOP work (0.6)**: ps2tek (SIF, IOP DMA,
+memory map); ps2sdk's open reimplementations of sifman/sifcmd/sifrpc and its
+public headers (hand-shake order, register values, packet layouts, RPC ids);
+PCSX2's Sif0/Sif1/IopMem/IopHwWrite (tag formats on the wire, flag register
+write semantics, the IOP console register 0x1F80380C). Read for behaviour
+only; no code copied. Kept outside the project in ~/Sources/reference.

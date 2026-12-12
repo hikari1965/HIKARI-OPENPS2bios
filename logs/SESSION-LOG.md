@@ -126,3 +126,37 @@ Silent Hill 2 trace: no unimplemented EE calls before it polls SMFLAG.
 **Start next session here**
 - Phase 2 step 3: an IOP kernel (our own reset path for the IOP CPU),
   SIF hand-shake (set SMFLAG), then SIF RPC and module loading.
+
+## 2026-12-11 - session 5: version 0.6 (IOP kernel, SIF link)
+
+**Done**
+- Reset code now starts the IOP too: it loads rom0:IOPKERNEL (MIPS-I,
+  src/iop/) to 0x80001000 in IOP RAM.
+- IOP kernel (polling, no interrupts yet): SIF hand-shake (waits for the
+  EE's MSFLAG.SIFINIT, sets SMFLAG.SIFINIT, then CMDINIT with its command
+  buffer in SMCOM), SIF1 reception on IOP DMA 10, SIF0 sending on IOP DMA 9,
+  system commands INIT_CMD / CHANGE_SADDR / SET_SREG, RPC start-up reply.
+  IOP text goes to PCSX2's IOP console via 0x1F80380C.
+- EE kernel: SifSetDma / SifDmaStat (SIF1 source chains: CNT+IOP tag, REF
+  data), MSFLAG.SIFINIT at boot.
+- usertest: our own SIF client does the SDK's start-up sequence; checks
+  CMDINIT, SMCOM, a command each way, callback stack alignment.
+- Trace builds: repeated calls are counted (one in 256 shown), and VBlank
+  interrupts sample where the EE is running (finds busy loops).
+
+**Bug found and fixed**: Silent Hill 2 hung after RPC start-up although our
+reply arrived. Debugged with trace probes (no game disassembly): the reply
+landed, the game's handler table was intact, but software register 0 stayed
+0. Cause: the kernel called program callbacks with an 8-byte aligned stack
+(o32 C code); SDK handlers copy packets with 128-bit LQ/SQ, which ignore the
+low 4 address bits, so the copy overwrote itself. ee_call_with_gp and
+ee_call_user_syscall now align the stack to 16. usertest checks it, and the
+check was confirmed to fail on the old code.
+
+**Verified in PCSX2 2.8.2**: self-test passed, USERTEST: PASS. Silent Hill 2
+(local trace) passes SIF + RPC start-up, binds RPC server 0x80000592.
+
+**Start next session here**
+- IOP RPC layer: answer RPC_BIND / RPC_CALL (RPC_END replies), a server
+  table; first server: CD/DVD start-up (0x80000592), then the CD/DVD
+  services, sector reads and ISO 9660, module loading and IOP reboot.

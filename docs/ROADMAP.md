@@ -6,7 +6,7 @@ research report", December 2026). Each phase has a pass test.
 | # | Phase | Contents | Pass test | State |
 |---|---|---|---|---|
 | 1 | Tooling | ROMDIR packer, ROMVER, 4 MiB image, PCSX2 runner, log capture | PCSX2 lists the ROM as a BIOS and boots it | **Done (0.1)** |
-| 2 | Boot to homebrew | EE kernel syscalls (threads, semaphores, interrupts, DMA handlers, SIF), IOP kernel (SYSMEM, LOADCORE, INTRMAN, THBASE), SIF, EELOAD | ps2sdk samples and uLaunchELF run | **In progress (0.5: EE side ready up to SIF; next: IOP)** |
+| 2 | Boot to homebrew | EE kernel syscalls (threads, semaphores, interrupts, DMA handlers, SIF), IOP kernel (SYSMEM, LOADCORE, INTRMAN, THBASE), SIF, EELOAD | ps2sdk samples and uLaunchELF run | **In progress (0.6: IOP kernel + SIF; next: RPC servers)** |
 | 3 | Boot to disc | CDVDMAN/CDVDFSV, SYSTEM.CNF parsing, LoadExecPS2 with arguments | Games reach the title screen | |
 | 4 | IOP reboot done properly | UDNL loads and links the game's own IOPRP modules | Large compatibility jump | |
 | 5 | Playable games | MCMAN/MCSERV, PADMAN/SIO2MAN, NVM language and clock | Play and save in a 20-game test set | |
@@ -26,8 +26,11 @@ BIOS with `tests/trace_game.sh`.
 2. ~~EE kernel core: threads, semaphores, INTC/DMAC handlers, `SetGsCrt`
    (PCSX2 watches this syscall to pick the video mode).~~ Done in 0.2-0.3.
    TLB address map done in 0.4. Still open: alarms (SetAlarm).
-3. IOP side: give the IOP its own kernel file in ROMDIR and boot SYSMEM and
-   LOADCORE equivalents; then SIF DMA and SIF RPC between the CPUs.
+3. IOP side: ~~own IOP kernel in ROMDIR; SIF DMA both ways; SIF system
+   commands and RPC start-up~~ (0.6, polling). Next: RPC bind/call and
+   servers, starting with what Silent Hill 2 asks for first (CD/DVD,
+   0x80000592), CD/DVD sector reads and ISO 9660, the module loader, IOP
+   reboot (SifIopReset), then IOP interrupts and threads.
 4. ELF loading: done for rom0: in 0.4 (ExecPS2/LoadExecPS2, SetupThread
    arguments). host: and cdrom0: need the IOP side (step 3).
 5. Differential testing: run the same test ELFs on a retail BIOS you dumped

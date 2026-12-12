@@ -48,7 +48,103 @@ static void check(int ok, const char *what)
 		failures++;
 }
 
-static s32 add_in_kernel(s32 a, s32 b)
+// --- A minimal SIF command client (our own), to test the IOP kernel --------
+
+#define SIF_CMD_SET_SREG 0x80000001u
+#define SIF_CMD_INIT_CMD 0x80000002u
+#define SIF_STAT_CMDINIT 0x20000u
+#define UNCACHED(p) ((u32)(p) | 0x20000000u)
+
+static unsigned char ee_pktbuf[128] __attribute__((aligned(64)));
+static u32 out_pkt[8] __attribute__((aligned(64)));
+static volatile u32 sregs[32];
+static volatile u32 sif_packets;
+// Entry stubs record $sp before any C prologue touches it, then jump to the
+// C function. The kernel must call program code with a 16-byte aligned stack.
+volatile u32 entry_sp_bits;
+#define SP_PROBE(stub, target)                                            \
+	__asm__(".text\n.set push\n.set noreorder\n.set noat\n.globl " #stub \
+		"\n" #stub ":\n"                                          \
+		"	lui $1, %hi(entry_sp_bits)\n"                     \
+		"	lw $25, %lo(entry_sp_bits)($1)\n"                 \
+		"	andi $24, $29, 15\n"                               \
+		"	or $25, $25, $24\n"                                \
+		"	j " #target "\n"                                    \
+		"	sw $25, %lo(entry_sp_bits)($1)\n"                 \
+		".set pop\n")
+
+s32 sif0_handler(s32 channel);
+s32 add_in_kernel(s32 a, s32 b);
+s32 sif0_handler_entry(s32 channel);
+s32 add_in_kernel_entry(s32 a, s32 b);
+SP_PROBE(sif0_handler_entry, sif0_handler);
+SP_PROBE(add_in_kernel_entry, add_in_kernel);
+
+s32 sif0_handler(s32 channel)
+{
+	(void)channel;
+	// Same order as SDK handlers: copy the packet, re-arm SIF0 with a
+	// syscall from interrupt context, then act on the copy. This checks
+	// that a nested syscall returns with the handler's state intact.
+	volatile u32 *p = (volatile u32 *)UNCACHED(ee_pktbuf);
+	u32 pkt[6];
+	for (int i = 0; i < 6; i++)
+		pkt[i] = p[i];
+	p[0] = 0;
+	sys(-120, 0, 0, 0, 0); // iSifSetDChain: receive the next packet
+	if (pkt[0] & 0xFF) {
+		if (pkt[2] == SIF_CMD_SET_SREG && pkt[4] < 32)
+			sregs[pkt[4]] = pkt[5];
+		sif_packets++;
+	}
+	return 0;
+}
+
+typedef struct {
+	u32 src, dest;
+	s32 size;
+	u32 attr;
+} sif_dma_t;
+
+static int sif_send(u32 iopbuf, u32 cid, u32 opt, u32 psize, u32 word4)
+{
+	volatile u32 *p = (volatile u32 *)UNCACHED(out_pkt);
+	p[0] = psize;
+	p[1] = 0;
+	p[2] = cid;
+	p[3] = opt;
+	p[4] = word4;
+	sif_dma_t t = { UNCACHED(out_pkt), iopbuf, (s32)psize, 0x40 | 0x4 };
+	s32 id = sys(119, (u32)&t, 1, 0, 0); // SifSetDma
+	for (int i = 0; id != 0 && sys(118, (u32)id, 0, 0, 0) >= 0 && i < 10000000; i++) {
+	}
+	return id != 0;
+}
+
+static void test_sif(void)
+{
+	sys(18, 5, (u32)sif0_handler_entry, 0, 0); // AddDmacHandler(SIF0)
+	sys(22, 5, 0, 0, 0);                 // EnableDmac(SIF0)
+	sys(120, 0, 0, 0, 0);                // SifSetDChain
+
+	int ready = 0;
+	for (int i = 0; i < 20000000 && !ready; i++)
+		ready = (sys(122, 4, 0, 0, 0) & SIF_STAT_CMDINIT) != 0; // SMFLAG
+	check(ready, "IOP kernel up: SMFLAG.CMDINIT");
+	if (!ready)
+		return;
+	u32 iopbuf = (u32)sys(122, 2, 0, 0, 0); // SUBADDR (SMCOM)
+	check(iopbuf != 0, "IOP command buffer address in SMCOM");
+
+	check(sif_send(iopbuf, SIF_CMD_INIT_CMD, 0, 20, UNCACHED(ee_pktbuf)), "SifSetDma: INIT_CMD to the IOP");
+	sif_send(iopbuf, SIF_CMD_INIT_CMD, 1, 16, 0); // RPC start-up
+	for (int i = 0; i < 20000000 && !sregs[0]; i++) {
+	}
+	check(sregs[0] == 1 && sif_packets == 1, "IOP answered over SIF0 (SET_SREG RPCINIT)");
+	check(entry_sp_bits == 0, "program code called with a 16-byte aligned stack (LQ/SQ)");
+}
+
+s32 add_in_kernel(s32 a, s32 b)
 {
 	return a + b;
 }
@@ -87,11 +183,13 @@ int main(int argc, char **argv)
 	check(worker_result == 9.0f && mine * 2.0f == 3.0f, "FPU values across a thread switch");
 
 	// SetSyscall: install our own handler as syscall 200 and call it.
-	sys(116, 200, (u32)add_in_kernel, 0, 0);
+	sys(116, 200, (u32)add_in_kernel_entry, 0, 0);
 	check(sys(200, 40, 2, 0, 0) == 42, "SetSyscall handler runs with arguments");
 	u32 osd = 0;
 	sys(75, (u32)&osd, 0, 0, 0); // GetOsdConfigParam
 	check(((osd >> 16) & 31) == 1, "GetOsdConfigParam: language English");
+
+	test_sif();
 
 	if (failures)
 		print("USERTEST: FAIL (%d)\n", failures, 0);

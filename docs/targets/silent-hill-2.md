@@ -86,3 +86,20 @@ EE kernel calls, in order, until the game needs the IOP:
 
 Next requirement: an IOP kernel that boots, sets SMFLAG, and answers SIF
 RPC (then the module set listed above, loaded from cdrom0:).
+
+## On HIKARI BIOS 0.6 (local trace, 2026-12-11)
+
+With the IOP kernel the game continues:
+1. SIF start-up: reads SifGetReg(SYSREG_SUBADDR) = 0, waits for
+   SMFLAG.CMDINIT, reads the IOP's command buffer address (SMCOM), stores
+   it and its own command data address in software registers, sends
+   INIT_CMD (opt 0) with SifSetDma.
+2. RPC start-up: SifGetReg(SYSREG_RPCINIT) = 0, sends INIT_CMD (opt 1),
+   waits for software register 0 (set by the IOP's SET_SREG reply), then
+   SifSetReg(SYSREG_RPCINIT, 1).
+3. First RPC: CreateSema, bind to server **0x80000592** (CD/DVD start-up in
+   the public ps2sdk headers), then WaitSema for the answer. **Stops here.**
+
+Bug found on the way: the game's SIF0 interrupt handler copies packets with
+128-bit loads/stores on its stack; our kernel called it with an 8-byte
+aligned stack and the copy corrupted itself. Fixed in 0.6.

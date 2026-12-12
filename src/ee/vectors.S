@@ -171,7 +171,14 @@ exc_common:
 # Calls game code (interrupt handlers) with the game's $gp.
 	.globl	ee_call_with_gp
 ee_call_with_gp:
-	addiu	$sp, $sp, -32
+	# Program code may use 128-bit LQ/SQ on its stack, which ignore the low
+	# 4 address bits: give it a 16-byte aligned stack (the EE ABI), even
+	# though our o32 C code only keeps 8-byte alignment.
+	move	$t0, $sp
+	addiu	$sp, $sp, -48
+	li	$at, -16
+	and	$sp, $sp, $at
+	sw	$t0, 32($sp)
 	sw	$ra, 28($sp)
 	sw	$gp, 24($sp)
 	move	$t9, $a0
@@ -179,18 +186,22 @@ ee_call_with_gp:
 	move	$a0, $a2
 	move	$a1, $a3
 	jalr	$t9
-	lw	$a2, 48($sp)		# 5th argument (16 + 32)
+	lw	$a2, 16($t0)		# 5th argument (caller's stack)
 	lw	$gp, 24($sp)
 	lw	$ra, 28($sp)
 	jr	$ra
-	addiu	$sp, $sp, 32
+	lw	$sp, 32($sp)
 
 # s32 ee_call_user_syscall(u32 fn, u32 gp, const ee_frame_t *f)
 # Calls a handler a program installed with SetSyscall, in kernel mode, with
 # the caller's arguments (a0-a3, t0-t3) and $gp. Returns its v0.
 	.globl	ee_call_user_syscall
 ee_call_user_syscall:
-	addiu	$sp, $sp, -32
+	move	$t0, $sp		# 16-byte aligned stack: see ee_call_with_gp
+	addiu	$sp, $sp, -48
+	li	$at, -16
+	and	$sp, $sp, $at
+	sw	$t0, 32($sp)
 	sw	$ra, 28($sp)
 	sw	$gp, 24($sp)
 	move	$t9, $a0
@@ -208,7 +219,7 @@ ee_call_user_syscall:
 	lw	$gp, 24($sp)
 	lw	$ra, 28($sp)
 	jr	$ra
-	addiu	$sp, $sp, 32
+	lw	$sp, 32($sp)
 
 # A thread function that returns lands here: ExitThread.
 	.globl	ee_thread_exit_stub
