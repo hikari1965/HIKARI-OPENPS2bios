@@ -263,7 +263,7 @@ they confirm the module list and the SCEI sound bank format (later, sound).
 
 **Verified**: clean build, `make check` OK, IOPTEST: PASS (25 checks),
 USERTEST: PASS (20 checks incl. LOADFILE), run twice; SH2 trace unchanged.
-Release: releases/0.8. Not committed yet (asked the user).
+Release: releases/0.8. Committed as d9e6dde.
 
 **Start next session here**: HANDOFF.md, "Next steps" 1 (sifman, sifcmd as
 libraries modules can use, vblank), then IOP disc reads.
