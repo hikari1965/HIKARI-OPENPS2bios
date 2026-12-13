@@ -263,7 +263,21 @@ they confirm the module list and the SCEI sound bank format (later, sound).
 
 **Verified**: clean build, `make check` OK, IOPTEST: PASS (25 checks),
 USERTEST: PASS (20 checks incl. LOADFILE), run twice; SH2 trace unchanged.
-Release: releases/0.8. Committed as d9e6dde.
+Release: releases/0.8. Committed (now 5e2f26e after the author rewrite).
 
 **Start next session here**: HANDOFF.md, "Next steps" 1 (sifman, sifcmd as
 libraries modules can use, vblank), then IOP disc reads.
+
+### Published on GitHub (2026-12-13, at the user's request)
+- Repo: https://github.com/hikari1965/HIKARI-OPENPS2bios . The OpenPS2BIOS-based
+  fork that was there (0.7-hikari.1, other authors' history) was kept on the
+  branch `openps2bios-fork-0.7`; `main` is now HIKARI BIOS (force-pushed).
+- Release v0.8 with the ROM, project description and credits.
+- All commits rewritten to `hikari1965 <hikari1965@users.noreply.github.com>`
+  (user's choice: no Mac name or email public); repo-local git config set to
+  that identity. Local backup of the old authorship: branch
+  `backup-before-author-rewrite`.
+- README rewritten: how the BIOS file works (ROM layout, boot sequence, IOP
+  modules), use in PCSX2, credits.
+- GitHub CLI: ~/Sources/toolchains/ghenv/bin/gh (logged in as hikari1965).
+  Push with: git -c "credential.helper=!$HOME/Sources/toolchains/ghenv/bin/gh auth git-credential" push origin main
