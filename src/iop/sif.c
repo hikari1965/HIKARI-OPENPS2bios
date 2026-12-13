@@ -15,10 +15,14 @@
 //    (bit 31 = last), word count, then a 64-bit EE DMA tag (QWC, ID=CNT,
 //    bit 31 = IRQ; EE address) that the EE's channel 5 uses as is.
 //
-// For now this runs by polling, without IOP interrupts or threads.
+// Since 0.8 reception is interrupt driven: the SIF1 DMA interrupt copies
+// each command, restarts reception and handles the system commands at
+// once; RPC and reset commands go through a queue to the SIF RPC thread,
+// which runs the (possibly slow or blocking) servers.
 
 #include <hikari/iop.h>
 #include <hikari/iop_hw.h>
+#include <hikari/iop_kernel.h>
 #include <hikari/libc.h>
 
 #define CMD_PACKET_MAX 128
@@ -104,6 +108,7 @@ static void set_entry(sif0_entry_t *e, u32 src, u32 bytes, u32 ee_dest, int irq)
 
 // Send a command packet to the EE, optionally preceded by extra data
 // (src -> ee_dest). Waits for the previous send to finish first.
+// Safe from threads and interrupt handlers (runs with interrupts off).
 int sif_send_cmd(u32 cid, void *packet, u32 psize, const void *src, u32 ee_dest, u32 size)
 {
 	cmd_header_t *h = packet;
@@ -111,6 +116,7 @@ int sif_send_cmd(u32 cid, void *packet, u32 psize, const void *src, u32 ee_dest,
 
 	if (!ee_cmd_buf || psize < sizeof(*h) || psize > CMD_PACKET_MAX)
 		return -1;
+	u32 s = intr_save();
 	while (REG32(IOP_DMA_CHCR(IOP_DMA9)) & IOP_DMA_BUSY) {
 	}
 
@@ -131,6 +137,7 @@ int sif_send_cmd(u32 cid, void *packet, u32 psize, const void *src, u32 ee_dest,
 	REG32(IOP_DMA_TADR(IOP_DMA9)) = iop_phys(sif0_list);
 	REG32(IOP_DMA_BCR(IOP_DMA9)) = (REG32(IOP_DMA_BCR(IOP_DMA9)) & 0xFFFF0000u) | 0x20;
 	REG32(IOP_DMA_CHCR(IOP_DMA9)) = 0x01000701u; // chain to the SIF, start
+	intr_restore(s);
 	return 0;
 }
 
@@ -166,6 +173,14 @@ static void iop_reset(const u32 *pkt)
 	sif_cmd_init();
 }
 
+// --- Reception -----------------------------------------------------------
+
+#define QUEUE_LEN 16
+static u32 queue[QUEUE_LEN][CMD_PACKET_MAX / 4];
+static volatile u32 q_head, q_tail; // written by the handler / the thread
+static int queue_sema;
+
+// Interrupt context: system commands now, the rest to the RPC thread.
 static void handle(const u32 *pkt)
 {
 	const cmd_header_t *h = (const cmd_header_t *)pkt;
@@ -191,13 +206,15 @@ static void handle(const u32 *pkt)
 		}
 		return;
 	case CMD_RESET_CMD:
-		iop_reset(pkt);
-		return;
 	case CMD_RPC_BIND:
-		rpc_bind(pkt);
-		return;
 	case CMD_RPC_CALL:
-		rpc_call(pkt);
+		if (q_head - q_tail >= QUEUE_LEN) {
+			iop_puts("SIF: command queue full, dropped a command\n");
+			return;
+		}
+		memcpy(queue[q_head % QUEUE_LEN], pkt, CMD_PACKET_MAX);
+		q_head++;
+		iSignalSema(queue_sema);
 		return;
 	}
 	iop_puts("SIF: unhandled command ");
@@ -205,21 +222,62 @@ static void handle(const u32 *pkt)
 	iop_putc('\n');
 }
 
-// Check for a finished reception, handle it and restart reception.
-void sif_poll(void)
+static int sif1_interrupt(void *arg)
 {
+	(void)arg;
 	if (REG32(IOP_DMA_CHCR(IOP_DMA10)) & IOP_DMA_BUSY)
-		return;
-
+		return 1;
 	cmd_header_t *h = (cmd_header_t *)rx_buf;
 	u32 psize = h->size & 0xFF;
+	u32 pkt[CMD_PACKET_MAX / 4] ALIGNED(16);
 	if (psize) {
-		u32 pkt[CMD_PACKET_MAX / 4];
+		memset(pkt, 0, sizeof(pkt));
 		memcpy(pkt, rx_buf, psize < sizeof(pkt) ? psize : sizeof(pkt));
 		h->size = 0;
-		sif1_start_rx();
-		handle(pkt);
-	} else {
-		sif1_start_rx();
 	}
+	sif1_start_rx();
+	if (psize)
+		handle(pkt);
+	return 1;
+}
+
+static int sif0_interrupt(void *arg)
+{
+	(void)arg; // a send finished; sif_send_cmd checks the channel itself
+	return 1;
+}
+
+static void rpc_thread(void *arg)
+{
+	(void)arg;
+	for (;;) {
+		WaitSema(queue_sema);
+		u32 pkt[CMD_PACKET_MAX / 4];
+		memcpy(pkt, queue[q_tail % QUEUE_LEN], sizeof(pkt));
+		q_tail++;
+		switch (pkt[2]) {
+		case CMD_RESET_CMD:
+			iop_reset(pkt);
+			break;
+		case CMD_RPC_BIND:
+			rpc_bind(pkt);
+			break;
+		case CMD_RPC_CALL:
+			rpc_call(pkt);
+			break;
+		}
+	}
+}
+
+// Before the scheduler starts: interrupt handlers and the RPC thread.
+void sif_start(void)
+{
+	iop_sema_t sp = { 0, 0, 0, QUEUE_LEN };
+	queue_sema = CreateSema(&sp);
+	iop_thread_t tp = { 0x02000000, 0, rpc_thread, 0x1000, 10 };
+	StartThread(CreateThread(&tp), 0);
+	RegisterIntrHandler(IOP_IRQ_DMA_SIF1, 1, sif1_interrupt, 0);
+	RegisterIntrHandler(IOP_IRQ_DMA_SIF0, 1, sif0_interrupt, 0);
+	EnableIntr(IOP_IRQ_DMA_SIF1);
+	EnableIntr(IOP_IRQ_DMA_SIF0);
 }

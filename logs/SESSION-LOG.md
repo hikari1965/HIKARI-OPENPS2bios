@@ -218,3 +218,52 @@ versions recorded in docs/targets/silent-hill-2.md).
 Release: releases/0.7.
 
 **Start next session here**: the IRX module loader (HANDOFF.md step 3).
+
+## 2026-12-13 - session 7: IOP kernel (interrupts, threads) and module loader (0.8)
+
+Resumed from HANDOFF.md. The user chose to work on the BIOS only this session
+(HIKARI 1.7 with a legal BIOS set-up was offered and declined for now; note:
+HIKARI 1.6 still bundles the user's own Sony dump in CoreAssets/ps2bios, so
+it must not be shared publicly). The Silent Hill 2 3DS notes the user
+pointed to describe the PC version and add nothing for the IOP kernel;
+they confirm the module list and the SCEI sound bank format (later, sound).
+
+1. **Interrupts** (`src/iop/vectors.S`, `intr.c`): exception stub at
+   0x80000080, full register frame, interrupt stack, RFE return (LLVM has no
+   `rfe` mnemonic: emitted as .word 0x42000010). I_STAT/I_MASK dispatch, DMA
+   interrupts through DICR/DICR2 (handlers for 0x20+n / 0x28+n), handler
+   returning 0 is disabled. intrman API.
+2. **Threads** (`thread.c`): scheduler on exception exit, blocking calls
+   raise a syscall exception; threads, sleep/wakeup, suspend, semaphores,
+   event flags, DelayThread, alarms, 64-bit clock (timer 5 overflow; alarms
+   one-shot on timer 4). PCSX2 detail: reading a timer's mode register
+   re-arms its interrupt; a mode write does not if flags are still set.
+3. **sysmem** (`sysmem.c`), **SIF** now interrupt driven with an RPC thread
+   (`sif.c`).
+4. IOP self-test thread (`selftest.c`): IOPTEST: PASS on the first boot.
+   Silent Hill 2 trace unchanged (same stop at server 0x80000701).
+5. **Module loader** (`loadcore.c`, `exports.c`): IRX parse, relocation,
+   library registry, stub linking (name + major version), module start with
+   argc/argv and the module's gp (`iop_call_gp`; interrupt handlers and
+   alarms also run with their registrant's gp). Built-in libraries:
+   loadcore, intrman, thbase, thevent, thsemap, sysmem, sysclib, stdio,
+   dmacman; `printf.c` (own formatter), `sysclib.c`, `dmacman.c`.
+6. `tools/mkirx.py`: IRX from `ld.lld -r` output (HI16 + LO16 pairs, shared
+   LO16s handled with R_MIPS_NONE placeholders). Test module
+   `tests/iop/testirx` packed as rom0:TESTIRX; loaded by the IOP self-test
+   and by the EE usertest through LOADFILE (the two race; tests accept
+   either order). LOADFILE loads rom0: paths for real now.
+7. Measured on the game's modules (linking metadata only): relocation types
+   2/4/5/6 only, HI16 always followed by LO16; all imports major version 1.
+8. **Local probe** (`make BUILD=local/probe PROBE_IRX="local/irx/A.IRX ..."`):
+   the game's own **SIO2MAN.IRX loads, links, runs and stays resident** -
+   first game code running on HIKARI's IOP. PADMAN needs sifman, sifcmd,
+   vblank; LIBSD needs sifman; MCMAN needs modload, ioman, secrman, cdvdman.
+   (Game modules extracted to local/irx, git-ignored.)
+
+**Verified**: clean build, `make check` OK, IOPTEST: PASS (25 checks),
+USERTEST: PASS (20 checks incl. LOADFILE), run twice; SH2 trace unchanged.
+Release: releases/0.8. Not committed yet (asked the user).
+
+**Start next session here**: HANDOFF.md, "Next steps" 1 (sifman, sifcmd as
+libraries modules can use, vblank), then IOP disc reads.

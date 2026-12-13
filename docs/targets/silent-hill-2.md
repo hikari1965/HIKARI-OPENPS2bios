@@ -148,3 +148,14 @@ sifcmd 14-17 19 22-25 - sifman 5 7 8 29 - stdio 4 - sysclib 8 12 14 17 20 22
 thevent 4-10 - thsemap 4-9 11 - timrman 4 20 22 23 - vblank 4 6 8 9.
 About 112 functions; meanings from ps2sdk's open headers (iop/kernel/include
 and each library's exports.tab).
+
+### Module loading facts (measured 2026-12-13, linking metadata only)
+- All 9 modules are ELF type 0xFF80 with 2 program headers; relocation types
+  used: R_MIPS_32, R_MIPS_26, R_MIPS_HI16, R_MIPS_LO16 only, and every HI16
+  is immediately followed by its LO16 (no Sony MHI16 records).
+- Every imported library is major version 1 (see the table above for
+  minors); modules export: sio2man 2.03, padman 2.03, mcman 2.06,
+  mcserv 2.01, libsd 1.05, sdrdrv 1.01, sd_cd 1.02, sdstr 2.05.
+- HIKARI 0.8 (local probe `make BUILD=local/probe PROBE_IRX="..."`):
+  SIO2MAN loads, links and starts (resident). PADMAN needs sifman, sifcmd,
+  vblank; LIBSD needs sifman; MCMAN needs modload, ioman, secrman, cdvdman.

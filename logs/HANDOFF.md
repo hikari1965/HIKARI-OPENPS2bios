@@ -1,28 +1,33 @@
 # HIKARI BIOS - hand-off: where we are and how to resume
 
-Last updated 2026-12-12, after version 0.7. Full history: `logs/SESSION-LOG.md`.
+Last updated 2026-12-13, after version 0.8. Full history: `logs/SESSION-LOG.md`.
 
 ## Where we are
 
-- **0.7 works in PCSX2 2.8.2** (releases/0.7): everything in 0.6 plus IOP
-  SIF RPC (server table, BIND/CALL -> RPC_END), CD/DVD start-up servers,
-  a LOADFILE server that *records* module loads (does not load them), and
-  a soft IOP reboot on RESET_CMD. USERTEST passes (incl. RPC round trip).
-- **Silent Hill 2** (local trace) now: reboots the IOP (IOPRP242.IMG,
-  logged only), requests all 9 of its IOP modules in retail order, searches
-  \IOP\SOUND\SOUND.DAT, then waits for the sound driver's server
-  0x80000701, which only exists once SDRDRV.IRX really runs.
-  Key finding: LOADFILE GET_VERSION must answer "2420" (see the game doc).
-- It cannot play any game yet: the game's IOP modules must run.
+- **0.8 works in PCSX2 2.8.2** (releases/0.8): the IOP has a real kernel -
+  interrupts, threads, semaphores, event flags, delays, alarms, sysmem, an
+  interrupt-driven SIF with an RPC thread - and an **IRX module loader**
+  with built-in libraries (loadcore, intrman, thbase, thevent, thsemap,
+  sysmem, sysclib, stdio, dmacman). IOPTEST: PASS, USERTEST: PASS.
+- **First game code on HIKARI's IOP**: Silent Hill 2's own SIO2MAN.IRX loads,
+  links, starts and stays resident (local probe, see below).
+- Silent Hill 2 (normal trace) still stops where 0.7 did: it waits for the
+  sound driver's server 0x80000701, because modules on cdrom0: cannot be
+  read by the IOP yet (LOADFILE only records those loads).
+- It cannot play any game yet.
 
 ## Resume in 3 commands
 
 ```sh
 cd "~/Documents/CLAUDE/Software Work/HIKARIPS2BIOS"
-make && make run          # build, boot in PCSX2, print the log (expect USERTEST: PASS)
+make && make run          # build, boot in PCSX2, print the log (expect IOPTEST: PASS, USERTEST: PASS)
                           # GS_NULL=1 make run: no window needed (display asleep)
 tests/trace_sh2.sh        # local Silent Hill 2 trace: shows where it stops now
+# Load some of the game's own modules (extracted to local/irx) at boot:
+make BUILD=local/probe PROBE_IRX="local/irx/SIO2MAN.IRX local/irx/PADMAN.IRX" && \
+  tests/run_pcsx2.sh local/probe/hikari-bios.bin 22 | grep -E "PROBE|LOADCORE"
 ```
+(Missing libraries and functions are logged by LOADCORE when a module links.)
 
 `tests/trace_sh2.sh` extracts the game's main program from your disc image
 (`~/Documents/HIKARI/Game Library/PS2/Silent Hill 2.iso`, override with
@@ -44,30 +49,36 @@ tests/trace_sh2.sh        # local Silent Hill 2 trace: shows where it stops now
 
 ## Next steps (in order)
 
-The next phase is running the game's own IOP modules. Requirements are
-measured: `docs/targets/silent-hill-2.md`, "What the 9 game modules import"
-(17 kernel libraries, ~112 functions).
+Requirements per module: `docs/targets/silent-hill-2.md` (import table and
+"Module loading facts").
 
-1. **IOP threads and interrupts** (the IOP kernel only polls today):
-   thbase/thevent/thsemap (threads, event flags, semaphores, sleep/wakeup,
-   delay), intrman (handlers, enable/disable, CpuSuspend/ResumeIntr),
-   vblank, timrman, dmacman. Turn the SIF polling loop into the SIF0/SIF1
-   DMA interrupt path. Test with our own IOP test threads first.
-2. **IRX loader**: IOP relocatable ELF (type 0xFF80, .iopmod info),
-   relocations (R_MIPS_32/26/HI16/LO16), sysmem allocation, library
-   registry: export tables (magic 0x41E00000) and import stubs
-   (`jr ra` + `addiu zero,zero,idx`, patched to `j func`). Build a tiny
-   test IRX with our toolchain and load it from rom0 first.
-3. **IOP CD/DVD reads** (PCSX2 CDVD registers 0x1F402000, DMA channel 3)
-   + ISO 9660 on the IOP, so LOADFILE can read cdrom0: modules; also the
-   N-command (0x80000595) and search-file (0x80000597) servers.
-4. **The 17 kernel libraries** as built-in exports (meanings from
-   ps2sdk's open headers / exports.tab). Then load the 9 SH2 modules for
-   real and follow the trace (sound server 0x80000701 next).
-5. Later: IOPRP images (decide: keep ours, or load the game's modules from
-   the image), EE alarms/timers, memory cards (secrman), pad.
+1. **sifman + sifcmd as libraries** (exports for modules): sifman 5 7 8 29
+   (DMA to the EE, status), sifcmd 14-17 19 22-25 (sceSifInitRpc,
+   RegisterRpc/SetRpcQueue/RpcLoop, AddCmdHandler...). Move our own RPC
+   servers onto the same API, so game modules' servers (e.g. the sound
+   driver 0x80000701) answer EE binds. Also **vblank** 4 6 8 9
+   (WaitVblankStart/End, Register/ReleaseVblankHandler on IRQ 0/11).
+   Then PADMAN and LIBSD should load in the probe.
+2. **IOP CD/DVD reads** (PCSX2 CDVD registers 0x1F402000, DMA channel 3)
+   + ISO 9660 on the IOP, so LOADFILE loads cdrom0: modules for real; also
+   the N-command (0x80000595) and search-file (0x80000597) servers; then
+   **cdvdman** exports (22 functions SH2 uses).
+3. **modload** (13 = LoadStartModule? check), **ioman** 20 21, **secrman**
+   4-6 (memory cards; MCMAN), **timrman** 4 20 22 23 (keep timers 4 and 5
+   reserved: the kernel uses them).
+4. Follow the SH2 trace: sound server 0x80000701 next.
+5. Later: IOPRP images (keep ours, or load the game's modules from the image),
+   EE alarms/timers, pad, memory cards.
 
 ## Known TODOs in code
+
+- IOP: interrupt handlers run with interrupts disabled (no nesting);
+  `RegisterIntrHandler` mode bits are ignored; `UnLinkLibraryEntries` is a
+  no-op; a newer library version replacing an older one does not relink its
+  existing clients; no module list API yet (modload); `export_missing`
+  returns 0 for every unimplemented function (logged at link time only).
+- IOP thread ids are table slots + 1 (reused after DeleteThread).
+- `sif_send_cmd` busy-waits for the previous SIF0 DMA (also in interrupts).
 
 - EE `SifSetDma` waits for the previous chain instead of queueing.
 - `AddIntcHandler` 'next' argument and handler return values unverified;
@@ -92,3 +103,10 @@ measured: `docs/targets/silent-hill-2.md`, "What the 9 game modules import"
   IOP is the reverse. IOP text: byte writes to 0xBF80380C.
 - PCSX2 needs ~9 s to boot the GS; run tests for 20 s or more.
 - macOS make 3.81 ignores PATH changes: the Makefile uses full tool paths.
+- IOP timers in PCSX2: reading the mode register re-arms the interrupt
+  (writing it does not while flags are set): the handlers read it first.
+- LLVM's assembler has no `rfe`, `.half` -> `.word 0x42000010`, `.2byte`.
+- IOP modules jump with `j`: kernel functions (kseg0 0x8000xxxx) are linked
+  as their kuseg mirror (same RAM), as on real hardware.
+- GS_NULL=1 failed this session ("Failed to acquire render window"); runs
+  with a window worked.

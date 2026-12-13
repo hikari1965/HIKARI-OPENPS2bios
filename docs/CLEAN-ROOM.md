@@ -31,3 +31,14 @@ public headers (hand-shake order, register values, packet layouts, RPC ids);
 PCSX2's Sif0/Sif1/IopMem/IopHwWrite (tag formats on the wire, flag register
 write semantics, the IOP console register 0x1F80380C). Read for behaviour
 only; no code copied. Kept outside the project in ~/Sources/reference.
+
+**Sources added for the IOP kernel and module loader (0.8)**: ps2sdk's open
+headers and reimplementations of intrman, threadman (thbase, thsemap,
+thevent), sysmem, loadcore, modload, sysclib, stdio and dmacman, and their
+exports.tab files (function numbers, structure layouts, error codes,
+behaviour such as "a handler returning 0 is disabled"); PCSX2's IopCounters,
+IopHw and IopHwWrite (timer modes, DMA interrupt register semantics as
+emulated); ps2tek / psx-spx (IOP interrupt controller, DMA and timer
+registers, R3000A exception handling). Linking metadata of the game's own
+modules was read for facts only (relocation types used, imported library
+names, versions and function numbers). No code copied or translated.

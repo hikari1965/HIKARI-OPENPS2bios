@@ -10,11 +10,14 @@
 // arguments[252]. The EE reads back the first 8 bytes: the module id (or a
 // negative error) and the module's start result.
 //
-// NOT A MODULE LOADER YET: IRX loading and linking is roadmap phase 4. For
-// now every module load is recorded and reported as loaded and resident, so
-// the trace shows the whole module list and what the game asks for next.
+// Modules in our own ROM (rom0:) are loaded, linked and started for real
+// (src/iop/loadcore.c). Other devices (cdrom0:) need IOP disc reads, which
+// come next: those loads are still only recorded and reported as loaded
+// and resident, so a game's trace shows its whole module list.
 
 #include <hikari/iop.h>
+#include <hikari/iop_loadcore.h>
+#include <hikari/iop_printf.h>
 #include <hikari/libc.h>
 
 #define LF_F_MOD_LOAD 0
@@ -34,11 +37,19 @@ static void *srv_loadfile(int fno, void *buf, int size)
 	switch (fno) {
 	case LF_F_MOD_LOAD:
 	case LF_F_MG_MOD_LOAD:
+		if (!strncmp(path, "rom0:", 5)) {
+			const s32 *w = buf;
+			int arglen = w[0] > 0 && w[0] <= 252 ? w[0] : 0;
+			int r = 0;
+			lf_out[0] = hb_load_start_module(path, (const char *)buf + 8 + 252, arglen, &r);
+			lf_out[1] = r;
+			return lf_out;
+		}
 		iop_puts("LOADFILE: load module ");
 		iop_puts(path);
 		iop_puts(" -> id ");
 		iop_puthex((u32)next_id);
-		iop_puts(" (not loaded: module loader not written yet)\n");
+		iop_puts(" (not loaded: IOP disc reads not written yet)\n");
 		lf_out[0] = next_id++; // module id
 		lf_out[1] = 0;         // start result: resident
 		return lf_out;

@@ -55,7 +55,8 @@ Copy `build/hikari-bios.bin` into PCSX2's BIOS folder and select
 |---|---|
 | `src/reset/` | Reset vector at 0xBFC00000 (runs on both CPUs) and the EE/IOP kernel loaders |
 | `src/ee/` | EE kernel: syscalls, threads, interrupts, TLB, ELF loader, SIF, GS boot screen, original 5x7 font |
-| `src/iop/` | IOP kernel: SIF link and commands (polling) |
+| `src/iop/` | IOP kernel: interrupts, threads, memory, SIF (interrupt driven), RPC servers, module loader and built-in libraries |
+| `tests/iop/testirx/` | Our own IOP test module (rom0:TESTIRX), made an IRX by `tools/mkirx.py` |
 | `src/common/` | Shared code: ROMDIR lookup, minimal libc |
 | `include/hikari/` | Headers, EE and IOP hardware register maps |
 | `tools/mkrom.py` | ROM image packer (RESET, ROMDIR, EXTINFO, ROMVER, files) |

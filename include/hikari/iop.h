@@ -11,7 +11,8 @@ void iop_puthex(u32 v);
 // SIF (src/iop/sif.c)
 void sif_init(void);
 void sif_cmd_init(void);
-void sif_poll(void);
+void sif_start(void); // interrupt handlers + RPC thread
+void iop_selftest(void);
 int sif_send_cmd(u32 cid, void *packet, u32 psize, const void *src, u32 ee_dest, u32 size);
 
 // SIF RPC servers (src/iop/rpc.c). A server function gets the function

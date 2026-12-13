@@ -199,6 +199,46 @@ static void test_rpc(u32 iopbuf)
 	      "RPC call: data to the IOP server and its result back");
 }
 
+// LOADFILE (0x80000006) function 0: load a module from a path, the way
+// SifLoadModule does. Our own module rom0:TESTIRX: the IOP self-test loaded
+// it already, so this copy starts, finds its library registered and unloads.
+static u32 lf_packet[128] __attribute__((aligned(64)));
+static u32 lf_result[4] __attribute__((aligned(64)));
+static void test_loadfile(u32 iopbuf)
+{
+	u32 w[14] = { 0 };
+	w[4] = 9;
+	w[6] = 3;
+	w[8] = 0x80000006;
+	u32 n = rpc_ends;
+	sif_send_words(iopbuf, SIF_CMD_RPC_BIND, w, 9, 0, 0, 0);
+	if (!wait_end(n) || !rpc_end[9]) {
+		check(0, "LOADFILE: bind");
+		return;
+	}
+	u32 server = rpc_end[9], buf = rpc_end[10];
+	volatile u32 *pk = (volatile u32 *)UNCACHED(lf_packet);
+	volatile char *c = (volatile char *)pk;
+	for (int i = 0; i < 128; i++)
+		pk[i] = 0;
+	const char *path = "rom0:TESTIRX";
+	for (int i = 0; path[i]; i++)
+		c[8 + i] = path[i];
+	for (int i = 0; i < 4; i++)
+		((volatile u32 *)UNCACHED(lf_result))[i] = 0xFFFFFFFF;
+	w[6] = 4;
+	w[8] = 0;                   // LF_F_MOD_LOAD
+	w[9] = sizeof(lf_packet);
+	w[10] = (u32)lf_result;
+	w[11] = 8;
+	w[12] = 0;
+	w[13] = server;
+	n = rpc_ends;
+	sif_send_words(iopbuf, SIF_CMD_RPC_CALL, w, 14, UNCACHED(lf_packet), buf, sizeof(lf_packet));
+	volatile s32 *r = (volatile s32 *)UNCACHED(lf_result);
+	check(wait_end(n) && r[0] > 0 && (r[1] & 3) <= 1, "LOADFILE: rom0:TESTIRX loaded and started on the IOP");
+}
+
 static void test_sif(void)
 {
 	sys(18, 5, (u32)sif0_handler_entry, 0, 0); // AddDmacHandler(SIF0)
@@ -221,6 +261,7 @@ static void test_sif(void)
 	check(sregs[0] == 1 && sif_packets == 1, "IOP answered over SIF0 (SET_SREG RPCINIT)");
 	check(entry_sp_bits == 0, "program code called with a 16-byte aligned stack (LQ/SQ)");
 	test_rpc(iopbuf);
+	test_loadfile(iopbuf);
 }
 
 s32 add_in_kernel(s32 a, s32 b)

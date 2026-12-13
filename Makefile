@@ -6,9 +6,9 @@
 # to use whatever is on PATH.
 
 NAME := hikari-bios
-VERSION := 0.7
+VERSION := 0.8
 # ROMVER: version digits, region (A = USA), console type (C = retail), date.
-ROMVER_VERSION := 0060
+ROMVER_VERSION := 0080
 REGION := A
 ROMVER := $(ROMVER_VERSION)$(REGION)C$(shell date +%Y%m%d)
 
@@ -44,6 +44,14 @@ ifneq ($(BOOTARGV0),)
 CFLAGS += -DHB_BOOT_ARGV0='"$(BOOTARGV0)"'
 endif
 BOOTELF ?= $(BUILD)/usertest.elf
+# PROBE_IRX="a.irx b.irx" (local experiments, with BUILD=local/probe): pack
+# IOP modules as rom0:PROBE1, PROBE2 ... and load them in that order at the
+# end of the IOP self-test, to see what they need.
+ifneq ($(PROBE_IRX),)
+PROBE_N := $(words $(PROBE_IRX))
+CFLAGS += -DHB_PROBE_IRX=$(PROBE_N)
+ROM_EXTRA += $(foreach i,$(shell seq 1 $(PROBE_N)),--file PROBE$(i)=$(word $(i),$(PROBE_IRX)))
+endif
 
 # Our own user-mode test program, started by the kernel as rom0:BOOTELF.
 USERTEST_SRC := tests/ee/usertest/crt0.S tests/ee/usertest/main.c src/common/libc.c
@@ -57,7 +65,7 @@ EE_SRC := src/ee/start.S src/ee/vectors.S src/ee/exception.c src/ee/syscall.c sr
           src/ee/tlb.c src/ee/elf.c src/ee/exec.c src/ee/sif.c src/ee/main.c src/ee/sio.c src/ee/gs.c src/ee/font.c \
           src/common/romdir.c src/common/libc.c
 
-IOP_SRC := src/iop/start.S src/iop/main.c src/iop/sif.c src/iop/rpc.c src/iop/cdvd.c src/iop/loadfile.c src/iop/tty.c src/common/libc.c
+IOP_SRC := src/iop/start.S src/iop/vectors.S src/iop/intr.c src/iop/sysmem.c src/iop/thread.c src/iop/printf.c src/iop/sysclib.c src/iop/loadcore.c src/iop/dmacman.c src/iop/exports.c src/iop/selftest.c src/iop/main.c src/iop/sif.c src/iop/rpc.c src/iop/cdvd.c src/iop/loadfile.c src/iop/tty.c src/common/romdir.c src/common/libc.c
 
 RESET_OBJ := $(patsubst %,$(BUILD)/reset/%.o,$(RESET_SRC))
 IOP_OBJ := $(patsubst %,$(BUILD)/iop/%.o,$(IOP_SRC))
@@ -83,6 +91,19 @@ $(BUILD)/iop/%.o: %
 $(BUILD)/iopkernel.elf: $(IOP_OBJ) src/iop/iop.ld
 	$(LD) $(LDFLAGS) -T src/iop/iop.ld $(IOP_OBJ) -o $@
 
+# Our own test module (rom0:TESTIRX), built like any IOP code, then made an
+# IRX by tools/mkirx.py.
+TESTIRX_SRC := tests/iop/testirx/imports.S tests/iop/testirx/main.c
+TESTIRX_OBJ := $(patsubst %,$(BUILD)/testirx/%.o,$(TESTIRX_SRC))
+
+$(BUILD)/testirx/%.o: %
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(if $(filter %.c,$<),-G0) -march=mips1 -MMD -MP -c $< -o $@
+
+$(BUILD)/testirx.irx: $(TESTIRX_OBJ) tools/mkirx.py
+	$(LD) -m elf32ltsmip -r $(TESTIRX_OBJ) -o $(BUILD)/testirx.o
+	$(PYTHON) tools/mkirx.py $(BUILD)/testirx.o $@ --name hikari_test --version 0x0101
+
 $(BUILD)/usertest/%.o: %
 	@mkdir -p $(@D)
 	$(CC) $(USER_CFLAGS) $(if $(filter %.c,$<),-G0) -c $< -o $@
@@ -99,10 +120,11 @@ $(BUILD)/eekernel.elf: $(EE_OBJ) src/ee/ee.ld
 $(BUILD)/%.bin: $(BUILD)/%.elf
 	$(OBJCOPY) -O binary $< $@
 
-$(BUILD)/$(NAME).bin: $(BUILD)/reset.bin $(BUILD)/eekernel.bin $(BUILD)/iopkernel.bin $(BOOTELF) tools/mkrom.py
+$(BUILD)/$(NAME).bin: $(BUILD)/reset.bin $(BUILD)/eekernel.bin $(BUILD)/iopkernel.bin $(BUILD)/testirx.irx $(BOOTELF) tools/mkrom.py
 	$(PYTHON) tools/mkrom.py --out $@ --romver $(ROMVER) \
 	  --reset $(BUILD)/reset.bin --file EEKERNEL=$(BUILD)/eekernel.bin \
 	  --file IOPKERNEL=$(BUILD)/iopkernel.bin \
+	  --file TESTIRX=$(BUILD)/testirx.irx $(ROM_EXTRA) \
 	  --file BOOTELF=$(BOOTELF)
 	@echo "Built $@ ($(ROMVER))"
 
