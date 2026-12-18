@@ -183,3 +183,24 @@ iop_call_gp:
 	lw	$ra, 20($sp)
 	jr	$ra
 	addiu	$sp, $sp, 24
+
+# int iop_call_gp4(void *fn, u32 gp, u32 a0, u32 a1, u32 a2, u32 a3):
+# the same with four arguments (device driver operations).
+	.globl	iop_call_gp4
+iop_call_gp4:
+	addiu	$sp, $sp, -32
+	sw	$ra, 28($sp)
+	sw	$gp, 24($sp)
+	lw	$t0, 48($sp)
+	lw	$t1, 52($sp)
+	move	$t9, $a0
+	move	$gp, $a1
+	move	$a0, $a2
+	move	$a1, $a3
+	move	$a2, $t0
+	jalr	$t9
+	move	$a3, $t1
+	lw	$gp, 24($sp)
+	lw	$ra, 28($sp)
+	jr	$ra
+	addiu	$sp, $sp, 32

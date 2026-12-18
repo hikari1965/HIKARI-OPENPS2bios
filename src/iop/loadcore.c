@@ -16,6 +16,7 @@
 #include <hikari/iop.h>
 #include <hikari/iop_kernel.h>
 #include <hikari/iop_loadcore.h>
+#include <hikari/iop_cdrom.h>
 #include <hikari/iop_printf.h>
 #include <hikari/libc.h>
 #include <hikari/romdir.h>
@@ -406,9 +407,18 @@ int hb_load_start_irx(const void *image, u32 size, const char *path, const char 
 	return id;
 }
 
-// "rom0:NAME" paths: files in our own ROM.
+// "rom0:NAME" paths: files in our own ROM; "cdrom0:\DIR\FILE;1": the disc.
 int hb_load_start_module(const char *path, const char *args, int arglen, int *result)
 {
+	if (!strncmp(path, "cdrom0:", 7) || !strncmp(path, "cdrom:", 6)) {
+		u32 size = 0;
+		void *image = cd_load_file(path, &size);
+		if (!image)
+			return KE_NOFILE;
+		int id = hb_load_start_irx(image, size, path, args, arglen, result);
+		FreeSysMemory(image);
+		return id;
+	}
 	if (strncmp(path, "rom0:", 5))
 		return KE_NOFILE;
 	romfile_t f;

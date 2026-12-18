@@ -281,3 +281,100 @@ libraries modules can use, vblank), then IOP disc reads.
   modules), use in PCSX2, credits.
 - GitHub CLI: ~/Sources/toolchains/ghenv/bin/gh (logged in as hikari1965).
   Push with: git -c "credential.helper=!$HOME/Sources/toolchains/ghenv/bin/gh auth git-credential" push origin main
+
+## 2026-12-13 - version 0.9: SIF/vblank libraries, IOP disc reads, cdvdman
+
+Work by HIKARI CODER (Claude agent). Not committed (AKIRA commits himself).
+
+1. **sifman** (`src/iop/sifman.c`): SIF0 DMA queue (two tag lists, double
+   buffered, completion callbacks, transfer ids, sceSifDmaStat), flags,
+   addresses. **sifcmd** (`sifcmd.c`, replaces sif.c): command handlers
+   called from the SIF1 interrupt with the registrant's gp, system status
+   event flag (GetSystemStatusFlag), INIT/RESET/SET_SREG/CHANGE_SADDR.
+   **sifrpc** (`sifrpc.c`, replaces rpc.c): bind/call/rdata/end, rmode 0
+   (direct write into the EE packet), queues and sceSifRpcLoop, IOP-side
+   client calls, kernel queues (each built-in server in its own thread).
+   **vblank** (`vblank.c`): IRQ 0/11, priorities, event flag.
+   Exports: sifman 1.1, sifcmd 1.1, vblank 1.1.
+2. Tests: IOPTEST vblank-library and SIF checks; testirx registers an RPC
+   server "HTST" in a module thread, sends a user command to the EE and
+   counts VBlanks; USERTEST binds/calls it (rmode 1 and 0), RDATA.
+3. **Build fix**: clang emitted `teq` (MIPS II) into the R3000 kernel
+   (PCSX2 "psxUNK: 014001f4", also in 0.8): `-mno-check-zero-division`.
+4. **IOP disc** (`cdrom.c`): N-command read 0x06 (parameters to
+   0x1F402005, command 0x1F402004), DMA 3 CHCR 0x41000200, IRQ 2 with
+   ISTAT bit 0 = command complete (first try used 0x02: timeouts), async
+   start + callback, sync reads under a lock, S-commands, ISO 9660 lookup,
+   cd_load_file. LOADFILE and loadcore load cdrom0: modules for real.
+5. **cdvdman.c**: cdvdman (22 functions), modload 13, ioman AddDrv/DelDrv
+   (device table), secrman 4-6 (stubs; no MagicGate), timrman Alloc/Set/
+   Setup/StartHardTimer. **thread.c**: system clock and alarms now on
+   timer 5 alone (target = next alarm), so timer 4 is free: SH2's SOUNDCD
+   allocates two 32-bit timers ("set_timer: something wrong" before).
+6. **cdvd.c**: S-commands 1/3/4/5/0x0C, search-file server real,
+   N-command read into EE memory (function 1: aligned middle by SIF DMA,
+   unaligned ends in the 144-byte block at eeremaindest, read position),
+   seek/standby/stop/pause, disk ready (0x0E). **loadfile.c**: IOP heap
+   server 0x80000003 (alloc/free/load).
+7. IOPTEST: timrman checks (3 handler calls, stop on 0, second 32-bit
+   timer free) and disc checks when a disc is present (sector 16 "CD001",
+   sceCdSearchFile SYSTEM.CNF;1, sceCdRead + sceCdSync = "BOOT2").
+
+**Silent Hill 2 trace**: SIO2MAN, PADMAN, MCMAN, MCSERV, LIBSD, SDRDRV,
+SD_CD, SDSTR, SOUNDCD load from cdrom0: and start; bind 0x80000701 OK and
+called; IOP heap alloc; S-commands; SYSTEM.CNF and 11 .MGF archives found;
+sceCdRead into EE memory. Then it binds FILEIO 0x80000001 forever.
+
+**Verified**: `make check` OK; IOPTEST: PASS (94 checks; disc checks pass
+with the SH2 disc inserted); USERTEST: PASS. ROM checked: no Sony/game
+strings, no /Users paths. Release: releases/0.9 (SHA-256 0aea8a78...).
+
+**Notes**: macOS slept during runs (24 s runs took up to 25 min): always
+`caffeinate -dims`. `make clean` after CFLAGS/VERSION changes.
+
+**Start next session here**: HANDOFF.md "Next steps" 1: FILEIO server
+0x80000001 + ioman file calls + cdrom0: device.
+
+## 2026-12-13/14 - version 0.10: ioman, FILEIO; Silent Hill 2 main menu
+
+Work by HIKARI CODER (Claude agent). Not committed (AKIRA commits himself).
+
+1. **ioman** (`src/iop/ioman.c`, `include/hikari/iop_ioman.h`): device
+   table (moved from cdvdman.c), file table (32), "dev[unit]:name"
+   parsing, io_open .. io_format, AddDrv/DelDrv; driver operations called
+   with the registrant's gp (`iop_call_gp4` in vectors.S). Devices: "tty"
+   (files 0/1 open at boot) and "cdrom" (ISO 9660: open, read with a
+   one-sector cache and whole-sector reads straight to the caller, lseek,
+   getstat; read only). Exports ioman 4-21.
+2. **FILEIO server** (`src/iop/fileio.c`, 0x80000001, own RPC thread):
+   all 15 functions. Read splits the EE buffer into an unaligned head and
+   tail (sent in the block the EE copies itself) and an aligned middle (SIF
+   DMA): 16-byte form (48-byte block) normally, 64-byte form (144 bytes)
+   after the EE rebooted the IOP with an update image (`hb_iop_updated` in
+   sifcmd.c). The IOP heap server's "load" uses ioman now.
+3. **cdrom.c**: mount fails at once with no disc (type 0) and waits up to
+   20 s while the drive detects one (types 1-5). Before: FILEIO opens
+   without a disc took 30 s.
+4. **EE**: GetOsdConfigParam2 / SetOsdConfigParam2 (110/111, zeros).
+5. **Tests**: USERTEST FILEIO checks (unknown device -> -19, write to tty,
+   with a disc: open/lseek/read SYSTEM.CNF;1 into an unaligned and an
+   aligned buffer and compare, getstat size, close). IOPTEST's sceCdRead
+   check retries while the drive is busy (it raced USERTEST's FILEIO read).
+6. **Trace tools**: TRACE_NEW=1, TRACE_SKIP=n, "irq counts" lines with GS
+   CSR and DMA CHCRs, IOP "SIF: rx call" and per-read logs (trace builds
+   only). See HANDOFF gotchas.
+
+**Silent Hill 2**: pads configured, memory card server initialised, sound
+streamed by SD_CD through cdvdman, many archive reads; **main menu
+reached in 1 of 4 traced runs** (screenshots local/, not in git); the
+other traced runs stop in the intro movie (one GS interrupt only, movie
+threads spin). **Plain build (no tracing), 2 runs: both show game screens
+at 90 s** (brightness set-up, main menu), so the stall looks
+timing-dependent.
+FILEIO 0xFF: "2420" leads to an unknown 0x418-byte open packet; kept -1.
+
+**Verified**: `make clean && make` (VERSION 0.10, ROMVER 0010), `make
+check` OK, IOPTEST: PASS and USERTEST: PASS with and without a disc.
+Release: releases/0.10.
+
+**Start next session here**: HANDOFF.md "Next steps" 1 (movie stall).

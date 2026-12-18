@@ -5,6 +5,7 @@
 
 typedef unsigned int u32;
 typedef int s32;
+typedef unsigned char u8;
 
 static s32 sys(s32 n, u32 a0, u32 a1, u32 a2, u32 a3)
 {
@@ -64,6 +65,9 @@ static volatile u32 sif_packets;
 #define SIF_CMD_RPC_CALL 0x8000000Au
 static volatile u32 rpc_end[12];   // last RPC_END packet
 static volatile u32 rpc_ends;
+static volatile u32 user_cmd[8];   // last user command (cid < 0x80000000)
+static volatile u32 user_cmds;
+#define SIF_CMD_RPC_RDATA 0x8000000Cu
 // Entry stubs record $sp before any C prologue touches it, then jump to the
 // C function. The kernel must call program code with a 16-byte aligned stack.
 volatile u32 entry_sp_bits;
@@ -104,6 +108,11 @@ s32 sif0_handler(s32 channel)
 			for (int i = 0; i < 12; i++)
 				rpc_end[i] = pkt[i];
 			rpc_ends++;
+		}
+		if (!(pkt[2] & 0x80000000u)) {
+			for (int i = 0; i < 8; i++)
+				user_cmd[i] = pkt[i];
+			user_cmds++;
 		}
 		sif_packets++;
 	}
@@ -190,13 +199,112 @@ static void test_rpc(u32 iopbuf)
 	w[9] = sizeof(send_data);    // send size
 	w[10] = (u32)recv_data;      // EE receive buffer
 	w[11] = sizeof(recv_data);   // receive size
-	w[12] = 0;                   // mode
+	w[12] = 1;                   // rmode 1: the client waits for RPC_END
 	w[13] = server;
 	n = rpc_ends;
 	sif_send_words(iopbuf, SIF_CMD_RPC_CALL, w, 14, UNCACHED(send_data), buf, sizeof(send_data));
 	volatile u32 *r = (volatile u32 *)UNCACHED(recv_data);
 	check(wait_end(n) && rpc_end[8] == SIF_CMD_RPC_CALL && r[0] == 11 && r[1] == 21 && r[2] == 31 && r[3] == 0x48494B41,
 	      "RPC call: data to the IOP server and its result back");
+
+	// RDATA (SifRpcGetOtherData): read the server's buffer on the IOP.
+	for (int i = 0; i < 4; i++)
+		r[i] = 0;
+	u32 d[11] = { 0 };
+	d[4] = 7;
+	d[6] = 5;
+	d[7] = 0x00ABC000;       // receive record (only echoed back)
+	d[8] = buf;              // IOP source
+	d[9] = (u32)recv_data;   // EE destination
+	d[10] = 16;
+	n = rpc_ends;
+	sif_send_words(iopbuf, SIF_CMD_RPC_RDATA, d, 11, 0, 0, 0);
+	check(wait_end(n) && rpc_end[8] == SIF_CMD_RPC_RDATA && r[0] == 11 && r[3] == 0x48494B41,
+	      "RPC RDATA: IOP memory sent back with RPC_END");
+}
+
+// A server registered by an IOP module (rom0:TESTIRX) through the kernel's
+// sifcmd library, as game drivers do.
+static u32 rm_pkt[16] __attribute__((aligned(64)));
+static u32 htst_send[4] __attribute__((aligned(64))) = { 1, 2, 3, 4 };
+static u32 htst_recv[4] __attribute__((aligned(64)));
+static u32 user_data[4] __attribute__((aligned(64)));
+static void test_module_rpc(u32 iopbuf)
+{
+	u32 w[14] = { 0 };
+	w[4] = 7;
+	w[6] = 10;
+	w[7] = 0x00222220;
+	w[8] = 0x48545354; // "HTST"
+	u32 server = 0, buf = 0;
+	for (int tries = 0; tries < 200 && !server; tries++) { // the module may still be starting
+		for (volatile int i = 0; tries && i < 100000; i++) {
+		}
+		u32 n = rpc_ends;
+		sif_send_words(iopbuf, SIF_CMD_RPC_BIND, w, 9, 0, 0, 0);
+		if (wait_end(n)) {
+			server = rpc_end[9];
+			buf = rpc_end[10];
+		}
+	}
+	check(server != 0, "RPC bind to a module's server (TESTIRX \"HTST\")");
+	if (!server)
+		return;
+
+	volatile u32 *r = (volatile u32 *)UNCACHED(htst_recv);
+	for (int i = 0; i < 4; i++)
+		r[i] = 0;
+	w[6] = 11;
+	w[8] = 1;
+	w[9] = 16;
+	w[10] = (u32)htst_recv;
+	w[11] = 16;
+	w[12] = 1;
+	w[13] = server;
+	u32 n = rpc_ends;
+	sif_send_words(iopbuf, SIF_CMD_RPC_CALL, w, 14, UNCACHED(htst_send), buf, 16);
+	check(wait_end(n) && r[0] == 4 && r[1] == 3 && r[2] == 2 && r[3] == 1, "module server call (sceSifRpcLoop)");
+
+	// rmode 0: no RPC_END; the result and a finished packet (rec_id 0) are
+	// written straight into our packet at pkt_addr.
+	volatile u32 *pk = (volatile u32 *)UNCACHED(rm_pkt);
+	for (int i = 0; i < 16; i++)
+		pk[i] = 0xFFFFFFFF;
+	for (int i = 0; i < 4; i++)
+		r[i] = 0;
+	w[5] = (u32)rm_pkt;
+	w[6] = 12;
+	w[12] = 0;
+	n = rpc_ends;
+	sif_send_words(iopbuf, SIF_CMD_RPC_CALL, w, 14, UNCACHED(htst_send), buf, 16);
+	for (int i = 0; i < 20000000 && pk[4] != 0; i++) {
+	}
+	check(pk[4] == 0 && pk[6] == 0 && pk[2] == SIF_CMD_RPC_END && r[0] == 4 && r[3] == 1 && rpc_ends == n,
+	      "rmode 0 call: reply written into the EE's packet, no RPC_END");
+	w[5] = 0;
+	w[12] = 1;
+
+	// Function 2: the module sends us a user command with extra data.
+	volatile u32 *ud = (volatile u32 *)UNCACHED(user_data);
+	for (int i = 0; i < 4; i++)
+		ud[i] = 0;
+	((volatile u32 *)UNCACHED(htst_send))[0] = (u32)user_data;
+	w[6] = 13;
+	w[8] = 2;
+	u32 u = user_cmds;
+	n = rpc_ends;
+	sif_send_words(iopbuf, SIF_CMD_RPC_CALL, w, 14, UNCACHED(htst_send), buf, 16);
+	wait_end(n);
+	for (int i = 0; i < 20000000 && user_cmds == u; i++) {
+	}
+	check(user_cmds != u && user_cmd[2] == 0x12 && user_cmd[4] == 0x600DC0DE &&
+	          ud[0] == 0x11111111 && ud[3] == 0x44444444 && r[0] == 1,
+	      "module sceSifSendCmd: user command 0x12 + extra data to the EE");
+	if (user_cmds == u || user_cmd[2] != 0x12 || ud[0] != 0x11111111 || r[0] != 1) {
+		print("    user commands %d, cid %x\n", user_cmds - u, user_cmd[2]);
+		print("    data %x, result %x\n", ud[0], r[0]);
+	}
+	((volatile u32 *)UNCACHED(htst_send))[0] = 1;
 }
 
 // LOADFILE (0x80000006) function 0: load a module from a path, the way
@@ -231,12 +339,148 @@ static void test_loadfile(u32 iopbuf)
 	w[9] = sizeof(lf_packet);
 	w[10] = (u32)lf_result;
 	w[11] = 8;
-	w[12] = 0;
+	w[12] = 1;
 	w[13] = server;
 	n = rpc_ends;
 	sif_send_words(iopbuf, SIF_CMD_RPC_CALL, w, 14, UNCACHED(lf_packet), buf, sizeof(lf_packet));
 	volatile s32 *r = (volatile s32 *)UNCACHED(lf_result);
 	check(wait_end(n) && r[0] > 0 && (r[1] & 3) <= 1, "LOADFILE: rom0:TESTIRX loaded and started on the IOP");
+}
+
+// --- FILEIO (0x80000001): the EE's file calls ---------------------------------
+
+static u32 fio_send[80] __attribute__((aligned(64)));
+static u32 fio_recv[4] __attribute__((aligned(64)));
+static u32 fio_rd[36] __attribute__((aligned(64)));  // unaligned-ends block
+static u8 fio_data[256] __attribute__((aligned(64)));
+static u8 fio_data2[256] __attribute__((aligned(64)));
+static u32 fio_stat[16] __attribute__((aligned(64)));
+static u32 fio_server, fio_buf;
+
+static s32 fio_call(u32 iopbuf, u32 fno, u32 send_size)
+{
+	u32 w[14] = { 0 };
+	w[4] = 9;
+	w[6] = 4;
+	w[8] = fno;
+	w[9] = send_size;
+	w[10] = (u32)fio_recv;
+	w[11] = 4;
+	w[12] = 1;
+	w[13] = fio_server;
+	((volatile s32 *)UNCACHED(fio_recv))[0] = 0x7EADBEEF;
+	u32 n = rpc_ends;
+	sif_send_words(iopbuf, SIF_CMD_RPC_CALL, w, 14, UNCACHED(fio_send), fio_buf, (send_size + 15) & ~15u);
+	int ended = 0;
+	for (int i = 0; i < 40 && !ended; i++) // the drive may still be detecting the disc
+		ended = wait_end(n);
+	if (!ended)
+		return 0x7EADBEEF;
+	return ((volatile s32 *)UNCACHED(fio_recv))[0];
+}
+
+static void fio_put_str(u32 word, const char *str)
+{
+	volatile char *c = (volatile char *)UNCACHED(fio_send) + word * 4;
+	int i = 0;
+	for (; str[i]; i++)
+		c[i] = str[i];
+	c[i] = 0;
+}
+
+// read(fd, ptr, size) and the copy of the unaligned ends the EE library
+// does after the reply (16-byte form: buf1 at +16, buf2 at +32).
+static s32 fio_read(u32 iopbuf, s32 fd, u8 *ptr, u32 size)
+{
+	volatile u32 *p = (volatile u32 *)UNCACHED(fio_send);
+	p[0] = (u32)fd;
+	p[1] = (u32)ptr;
+	p[2] = size;
+	p[3] = (u32)fio_rd;
+	s32 r = fio_call(iopbuf, 2, 16);
+	volatile u32 *rd = (volatile u32 *)UNCACHED(fio_rd);
+	volatile u8 *b = (volatile u8 *)rd;
+	for (u32 i = 0; i < rd[0] && i < 16; i++)
+		((volatile u8 *)UNCACHED(rd[2]))[i] = b[16 + i];
+	for (u32 i = 0; i < rd[1] && i < 16; i++)
+		((volatile u8 *)UNCACHED(rd[3]))[i] = b[32 + i];
+	return r;
+}
+
+static void test_fileio(u32 iopbuf)
+{
+	u32 w[9] = { 0 };
+	w[4] = 9;
+	w[6] = 3;
+	w[8] = 0x80000001;
+	u32 n = rpc_ends;
+	sif_send_words(iopbuf, SIF_CMD_RPC_BIND, w, 9, 0, 0, 0);
+	if (!wait_end(n) || !rpc_end[9]) {
+		check(0, "FILEIO: bind");
+		return;
+	}
+	fio_server = rpc_end[9];
+	fio_buf = rpc_end[10];
+
+	volatile u32 *p = (volatile u32 *)UNCACHED(fio_send);
+	p[0] = 1;
+	fio_put_str(1, "nodev:file");
+	check(fio_call(iopbuf, 0, 4 + 256) == -19, "FILEIO: open on an unknown device: -ENODEV");
+
+	const char *hello = "FILEIO: write to tty\n";
+	u32 len = 0;
+	while (hello[len])
+		len++;
+	p[0] = 1;  // stdout
+	p[1] = 0;  // no data in EE memory
+	p[2] = len;
+	p[3] = len; // all bytes in the packet
+	fio_put_str(4, hello);
+	check(fio_call(iopbuf, 3, 16 + 32) == (s32)len, "FILEIO: write to file 1 (tty)");
+
+	p[0] = 1;
+	fio_put_str(1, "cdrom0:\\SYSTEM.CNF;1");
+	s32 fd = fio_call(iopbuf, 0, 4 + 256);
+	if (fd < 0) {
+		print("  (no disc, open %d: FILEIO disc checks skipped)\n", fd, 0);
+		return;
+	}
+	check(fd >= 2, "FILEIO: open cdrom0:\\SYSTEM.CNF;1");
+	p[0] = (u32)fd;
+	p[1] = 0;
+	p[2] = 2;
+	s32 size = fio_call(iopbuf, 4, 12); // lseek to the end
+	p[0] = (u32)fd;
+	p[1] = 0;
+	p[2] = 0;
+	s32 start = fio_call(iopbuf, 4, 12);
+	check(size > 16 && size < 200 && start == 0, "FILEIO: lseek end / start");
+
+	u8 *odd = fio_data + 3; // unaligned start: head, middle, tail
+	for (int i = 0; i < 256; i++) {
+		((volatile u8 *)UNCACHED(fio_data))[i] = 0xEE;
+		((volatile u8 *)UNCACHED(fio_data2))[i] = 0xEE;
+	}
+	s32 r1 = fio_read(iopbuf, fd, odd, (u32)size);
+	p[0] = (u32)fd;
+	p[1] = 0;
+	p[2] = 0;
+	fio_call(iopbuf, 4, 12);
+	s32 r2 = fio_read(iopbuf, fd, fio_data2, (u32)size);
+	volatile u8 *a = (volatile u8 *)UNCACHED(odd), *b = (volatile u8 *)UNCACHED(fio_data2);
+	int same = r1 == size && r2 == size;
+	for (s32 i = 0; same && i < size; i++)
+		same = a[i] == b[i];
+	check(same && a[0] == 'B' && a[1] == 'O' && a[2] == 'O' && a[3] == 'T' && a[4] == '2' &&
+	          a[size] == 0xEE && a[-1] == 0xEE,
+	      "FILEIO: read SYSTEM.CNF;1 (\"BOOT2\"), unaligned and aligned buffers agree");
+
+	p[0] = (u32)fio_stat;
+	fio_put_str(1, "cdrom0:\\SYSTEM.CNF;1");
+	s32 st = fio_call(iopbuf, 12, 4 + 256);
+	check(st == 0 && ((volatile u32 *)UNCACHED(fio_stat))[2] == (u32)size, "FILEIO: getstat size");
+	p[0] = (u32)fd;
+	check(fio_call(iopbuf, 1, 4) == 0, "FILEIO: close");
 }
 
 static void test_sif(void)
@@ -262,6 +506,8 @@ static void test_sif(void)
 	check(entry_sp_bits == 0, "program code called with a 16-byte aligned stack (LQ/SQ)");
 	test_rpc(iopbuf);
 	test_loadfile(iopbuf);
+	test_module_rpc(iopbuf);
+	test_fileio(iopbuf);
 }
 
 s32 add_in_kernel(s32 a, s32 b)

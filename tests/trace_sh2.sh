@@ -10,7 +10,7 @@ ISO="${SH2_ISO:-$HOME/Documents/HIKARI/Game Library/PS2/Silent Hill 2.iso}"
 PY="${TOOLCHAIN:-$HOME/Sources/toolchains/ps2env/bin}/python3"
 mkdir -p local
 [ -f local/SLUS_202.28 ] || "$PY" -I tools/iso_extract.py "$ISO" SLUS_202.28 local/SLUS_202.28
-make TRACE=1 PROBE_SEMA="${PROBE_SEMA:-}" BOOTELF=local/SLUS_202.28 BOOTARGV0='cdrom0:\\SLUS_202.28;1' >/dev/null
+make TRACE=1 PROBE_SEMA="${PROBE_SEMA:-}" TRACE_SKIP="${TRACE_SKIP:-}" TRACE_NEW="${TRACE_NEW:-}" BOOTELF=local/SLUS_202.28 BOOTARGV0='cdrom0:\\SLUS_202.28;1' >/dev/null
 cp build/trace/hikari-bios.bin local/hikari-bios-sh2trace.bin
 DISC="$ISO" tests/run_pcsx2.sh local/hikari-bios-sh2trace.bin "${1:-40}" >/dev/null 2>&1 || true
 LOG=local/pcsx2-data/hikari-run.log

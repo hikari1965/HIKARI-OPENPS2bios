@@ -9,6 +9,9 @@
 #include <hikari/iop.h>
 #include <hikari/iop_kernel.h>
 #include <hikari/iop_loadcore.h>
+#include <hikari/iop_sif.h>
+#include <hikari/iop_cdrom.h>
+#include <hikari/iop_ioman.h>
 
 void iop_main(void) __attribute__((noreturn));
 
@@ -19,11 +22,16 @@ void iop_main(void)
 	sysmem_init();
 	thread_init();
 	loadcore_init();
+	sifman_init();
+	vblank_init();
 	sif_init();
-	rpc_init();
+	sifcmd_init();
+	sifrpc_init();
+	cdrom_init();
+	ioman_init();
 	cdvd_init();
 	loadfile_init();
-	sif_start();
+	fileio_init();
 	sif_cmd_init();
 	iop_selftest();
 	thread_start_scheduler();

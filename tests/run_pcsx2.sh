@@ -51,6 +51,12 @@ if [ -n "${SCREENSHOT:-}" ]; then
 	fi
 fi
 kill "$PID" 2>/dev/null || true
+# PCSX2 sometimes takes minutes to shut down: give it 10 s, then force it.
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+	kill -0 "$PID" 2>/dev/null || break
+	sleep 1
+done
+kill -9 "$PID" 2>/dev/null || true
 wait "$PID" 2>/dev/null || true
 
 echo "--- PCSX2 log ($LOG) ---"

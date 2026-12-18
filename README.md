@@ -11,21 +11,25 @@ disassembled or decompiled firmware, no Sony keys, fonts or images: see
 
 ![HIKARI BIOS boot screen in PCSX2](docs/boot-screen-0.3.png)
 
-## Status: 0.8 (December 2026) - work in progress, no games yet
+## Status: 0.10 (December 2026) - work in progress, no playable games yet
 
 | Works | Not yet |
 |---|---|
-| PCSX2 2.8.2 accepts the ROM as a BIOS ("USA v00.80") | Playing any game |
-| Own reset code starts both CPUs (EE and IOP) | Reading the disc from the IOP (cdrom0: modules) |
-| EE kernel: syscalls, threads, semaphores, interrupts, DMA handlers, TLB, ELF loading | sifman, sifcmd, vblank, cdvdman, ioman, modload, secrman libraries |
-| IOP kernel: interrupts, threads, semaphores, event flags, delays, alarms, memory | Memory cards, controllers, sound |
-| EE <-> IOP link (SIF) and RPC servers (CD/DVD start-up, LOADFILE) | System menu (OSD) |
-| IOP module loader: links real IRX modules against built-in libraries | PS1 mode, DVD video |
+| PCSX2 2.8.2 accepts the ROM as a BIOS ("USA v00.10") | Playing a game reliably |
+| Own reset code starts both CPUs (EE and IOP) | Booting a disc by itself (SYSTEM.CNF) |
+| EE kernel: syscalls, threads, semaphores, interrupts, DMA handlers, TLB, ELF loading | Memory card saves (MCMAN loads; untested), CD-DA, streaming |
+| IOP kernel: interrupts, threads, semaphores, event flags, delays, alarms, memory | System menu (OSD) |
+| SIF libraries for modules (sifman, sifcmd, SIF RPC) and vblank | PS1 mode, DVD video |
+| IOP disc reads, ISO 9660, cdvdman; modules load from cdrom0: | |
+| ioman (devices, files) and the EE's FILEIO server | |
+| EE CD/DVD servers: search file, read into EE memory, clock, status | |
 
-Milestone in 0.8: Silent Hill 2's own SIO2MAN.IRX (read from the user's
-disc) loads, links against HIKARI's libraries and runs on HIKARI's IOP.
-The plan to reach playable games is in `docs/ROADMAP.md`; the current state
-and next steps are in `logs/HANDOFF.md`.
+Milestone in 0.10: with the game's main program started from the ROM (a
+test set-up, using the user's own disc), **Silent Hill 2 reaches its own
+screens** on HIKARI BIOS: the brightness set-up and the main menu. With
+the slower trace build it sometimes stops in its intro movie instead. The plan to reach playable games is in
+`docs/ROADMAP.md`; the current state and next steps are in
+`logs/HANDOFF.md`.
 
 ## How the BIOS file works
 
@@ -39,7 +43,7 @@ one ROM image, `hikari-bios-<version>.bin`, built by `tools/mkrom.py`:
 0x000000  RESET      reset code, runs first on both CPUs (src/reset/)
           ROMDIR     directory: 16-byte entries (name[10], extinfo size, file size)
           EXTINFO    extra file information (empty for now)
-          ROMVER     "0080AC<date>": version 00.80, region A (USA), C (retail), date
+          ROMVER     "0010AC<date>": version 00.10, region A (USA), C (retail), date
           EEKERNEL   EE kernel, copied to EE RAM at 0x80001000 (src/ee/)
           IOPKERNEL  IOP kernel, copied to IOP RAM at 0x80001000 (src/iop/)
           TESTIRX    our own IOP test module (tests/iop/testirx/)
@@ -84,8 +88,8 @@ FAIL on PCSX2's console.
 
 ## Using it in PCSX2
 
-1. Download `hikari-bios-0.8.bin` from the release (or build it, below).
-2. Put it in PCSX2's BIOS folder and choose "USA v00.80" in Settings > BIOS.
+1. Download `hikari-bios-0.10.bin` from the release (or build it, below).
+2. Put it in PCSX2's BIOS folder and choose "USA v00.10" in Settings > BIOS.
 3. Start PCSX2 with "Start BIOS". With the EE and IOP consoles enabled in
    the logging settings you see the kernels start and both self-tests pass.
 

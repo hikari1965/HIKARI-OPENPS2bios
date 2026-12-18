@@ -16,9 +16,10 @@
 // way out of an exception (src/iop/vectors.S): a thread that blocks raises
 // a syscall exception (iop_kswitch), interrupt handlers just change states.
 //
-// System clock: IOP timer 5 (32 bits, 36.864 MHz bus clock, overflow
-// interrupt extends it to 64 bits). Alarms: timer 4, one shot, set for
-// the earliest alarm. Timers 4 and 5 are therefore not free for modules.
+// System clock and alarms: IOP timer 5 alone (32 bits, 36.864 MHz bus
+// clock, extended to 64 bits in software; its target register points at
+// the earliest alarm). Timers 0-4 are free for modules (timrman); real
+// game drivers (Silent Hill 2's SOUNDCD) need two 32-bit timers.
 
 #include <hikari/iop.h>
 #include <hikari/iop_hw.h>
@@ -33,9 +34,6 @@
 #define MIN_STACK 0x130
 #define MIN_ALARM_CLOCKS 0x200u // ~14 us
 
-#define T4_COUNT 0xBF801490u
-#define T4_MODE 0xBF801494u
-#define T4_TARGET 0xBF801498u
 #define T5_COUNT 0xBF8014A0u
 #define T5_MODE 0xBF8014A4u
 #define T5_TARGET 0xBF8014A8u
@@ -204,34 +202,33 @@ static int can_block(void)
 
 // --- System clock and alarms -------------------------------------------------
 
+// The upper 32 bits count wraps of timer 5, seen by comparing with the
+// last value read (the overflow interrupt guarantees a read per wrap, every
+// ~116 s), so a pending target interrupt cannot be mistaken for a wrap.
+static u32 last_lo;
+
 static u64 now(void) // interrupts disabled
 {
-	u32 hi = time_hi;
 	u32 lo = REG32(T5_COUNT);
-	if (REG32(I_STAT) & (1u << IOP_IRQ_RTC5)) { // overflow not handled yet
-		lo = REG32(T5_COUNT);
-		hi++;
-	}
-	return ((u64)hi << 32) | lo;
+	if (lo < last_lo)
+		time_hi++;
+	last_lo = lo;
+	return ((u64)time_hi << 32) | lo;
 }
 
+// Point timer 5's target at the earliest alarm (it keeps counting: the
+// mode register is never written again, as writing it resets the count).
 static void alarm_rearm(void)
 {
 	u64 t = now(), first = ~(u64)0;
 	for (int i = 0; i < MAX_ALARMS; i++)
 		if (alarms[i].used && alarms[i].when < first)
 			first = alarms[i].when;
-	(void)REG32(T4_MODE); // re-arm the interrupt flag
-	if (first == ~(u64)0) {
-		REG32(T4_MODE) = 0; // no alarms: no interrupt
-		return;
-	}
 	u64 delta = first > t ? first - t : 0;
-	u32 d = delta > 0xFFFFFF00ull ? 0xFFFFFF00u : (u32)delta;
+	u32 d = delta > 0xFFFFFF00ull ? 0xFFFFFF00u : (u32)delta; // none: far away
 	if (d < MIN_ALARM_CLOCKS)
 		d = MIN_ALARM_CLOCKS;
-	REG32(T4_TARGET) = d;
-	REG32(T4_MODE) = 0x18; // reset on target, IRQ on target, one shot (resets the count)
+	REG32(T5_TARGET) = (u32)t + d;
 }
 
 static int alarm_add(u64 when, unsigned int (*cb)(void *), void *arg)
@@ -266,18 +263,11 @@ static int alarm_cancel(unsigned int (*cb)(void *), void *arg)
 	return KE_NOTFOUND_HANDLER;
 }
 
+// Timer 5 reached its target (an alarm is due) or wrapped around.
 static int timer5_handler(void *arg)
 {
 	(void)arg;
 	(void)REG32(T5_MODE); // acknowledge, re-arm
-	time_hi++;
-	return 1;
-}
-
-static int timer4_handler(void *arg)
-{
-	(void)arg;
-	(void)REG32(T4_MODE);
 	for (;;) {
 		u64 t = now();
 		int fired = 0;
@@ -916,9 +906,14 @@ int iResumeThread(int thid)
 	return r;
 }
 
+// The system status event flag (EA_MULTI): bit 0x100 = the EE's SIF
+// command layer is up, 0x200 = first VBlank seen, 0x800 = the EE asked for
+// RPC (bit meanings from ps2sdk's sifcmd/vblank; set in sifcmd.c, vblank.c).
+static int sys_status_ef;
+
 int GetSystemStatusFlag(void)
 {
-	return 0;
+	return sys_status_ef;
 }
 
 // --- Semaphores ------------------------------------------------------------
@@ -1307,15 +1302,16 @@ void thread_init(void)
 	idle->prio = idle->init_prio = IDLE_PRIORITY;
 	cur = idle;
 
-	// System clock on timer 5, alarms on timer 4.
-	REG32(T4_MODE) = 0;
-	REG32(T5_TARGET) = 0;
-	REG32(T5_MODE) = 0x60; // IRQ on overflow, repeat, bus clock (resets the count)
+	// System clock and alarms on timer 5 (timers 0-4 are for timrman).
+	REG32(T5_TARGET) = 0xFFFFFF00u;
+	REG32(T5_MODE) = 0x70; // IRQ on target and on overflow, repeat, bus clock (resets the count)
 	(void)REG32(T5_MODE);
+	last_lo = 0;
 	RegisterIntrHandler(IOP_IRQ_RTC5, 1, timer5_handler, 0);
-	RegisterIntrHandler(IOP_IRQ_RTC4, 1, timer4_handler, 0);
 	EnableIntr(IOP_IRQ_RTC5);
-	EnableIntr(IOP_IRQ_RTC4);
+
+	iop_event_t ep = { EA_MULTI, 0, 0 };
+	sys_status_ef = CreateEventFlag(&ep);
 }
 
 void thread_start_scheduler(void)

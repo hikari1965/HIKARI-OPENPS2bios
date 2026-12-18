@@ -6,9 +6,9 @@
 # to use whatever is on PATH.
 
 NAME := hikari-bios
-VERSION := 0.8
-# ROMVER: version digits, region (A = USA), console type (C = retail), date.
-ROMVER_VERSION := 0080
+VERSION := 0.10
+# ROMVER: version digits (major, minor: 0.10 -> 0010), region (A = USA), console type (C = retail), date.
+ROMVER_VERSION := 0010
 REGION := A
 ROMVER := $(ROMVER_VERSION)$(REGION)C$(shell date +%Y%m%d)
 
@@ -25,7 +25,8 @@ BUILD := build
 CFLAGS := --target=mipsel-none-elf -mabi=32 -mno-abicalls -fno-pic \
           -ffreestanding -fno-builtin -fno-stack-protector -fno-common -msoft-float \
           -Os -ffunction-sections -fdata-sections -std=gnu11 \
-          -Wall -Wextra -Werror -Iinclude -DHB_VERSION='"$(VERSION)"'
+          -Wall -Wextra -Werror -Iinclude -DHB_VERSION='"$(VERSION)"' \
+          -mno-check-zero-division
 LDFLAGS := -m elf32ltsmip --gc-sections --no-warn-mismatch
 
 # make TRACE=1 logs every EE syscall and IOP RPC call. BOOTELF=path packs another ELF as
@@ -36,6 +37,13 @@ BUILD := build/trace
 endif
 # PROBE_SEMA=n (with TRACE=1): print registers and stack of threads entering
 # WaitSema(n), to see what a waiting loop polls.
+# TRACE_SKIP=n (with TRACE=1): do not log the first n syscalls (to see late ones).
+ifeq ($(TRACE_NEW),1)
+CFLAGS += -DHB_TRACE_NEW
+endif
+ifneq ($(TRACE_SKIP),)
+CFLAGS += -DHB_TRACE_SKIP=$(TRACE_SKIP)
+endif
 ifneq ($(PROBE_SEMA),)
 CFLAGS += -DHB_PROBE_SEMA=$(PROBE_SEMA)
 endif
@@ -65,7 +73,7 @@ EE_SRC := src/ee/start.S src/ee/vectors.S src/ee/exception.c src/ee/syscall.c sr
           src/ee/tlb.c src/ee/elf.c src/ee/exec.c src/ee/sif.c src/ee/main.c src/ee/sio.c src/ee/gs.c src/ee/font.c \
           src/common/romdir.c src/common/libc.c
 
-IOP_SRC := src/iop/start.S src/iop/vectors.S src/iop/intr.c src/iop/sysmem.c src/iop/thread.c src/iop/printf.c src/iop/sysclib.c src/iop/loadcore.c src/iop/dmacman.c src/iop/exports.c src/iop/selftest.c src/iop/main.c src/iop/sif.c src/iop/rpc.c src/iop/cdvd.c src/iop/loadfile.c src/iop/tty.c src/common/romdir.c src/common/libc.c
+IOP_SRC := src/iop/start.S src/iop/vectors.S src/iop/intr.c src/iop/sysmem.c src/iop/thread.c src/iop/printf.c src/iop/sysclib.c src/iop/loadcore.c src/iop/dmacman.c src/iop/exports.c src/iop/selftest.c src/iop/main.c src/iop/sifman.c src/iop/sifcmd.c src/iop/sifrpc.c src/iop/vblank.c src/iop/cdrom.c src/iop/cdvdman.c src/iop/cdvd.c src/iop/ioman.c src/iop/fileio.c src/iop/loadfile.c src/iop/tty.c src/common/romdir.c src/common/libc.c
 
 RESET_OBJ := $(patsubst %,$(BUILD)/reset/%.o,$(RESET_SRC))
 IOP_OBJ := $(patsubst %,$(BUILD)/iop/%.o,$(IOP_SRC))

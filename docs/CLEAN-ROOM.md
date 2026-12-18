@@ -42,3 +42,25 @@ emulated); ps2tek / psx-spx (IOP interrupt controller, DMA and timer
 registers, R3000A exception handling). Linking metadata of the game's own
 modules was read for facts only (relocation types used, imported library
 names, versions and function numbers). No code copied or translated.
+
+**Sources added for SIF libraries, vblank and disc access (0.9)**: ps2sdk's
+open reimplementations and headers of sifman, sifcmd, sifrpc, vblank,
+cdvdman, cdvdfsv, timrman, ioman, secrman and modload, its
+common/include/libcdvd-rpc.h, libcdvd-common.h and iopheap-common.h, and
+ee/kernel/src/iopheap.c (function numbers, packet layouts, return values,
+behaviour such as "sceCdSync(1) answers 1 while busy" or the unaligned-ends
+block of an EE read); PCSX2's CDVD.cpp / CDVD register handling and
+IopCounters (register meanings as emulated: ready/busy/error bits, ISTAT
+bit 0 = command complete, DMA 3 settings); ps2tek (CDVD registers, ISO
+9660 use). ECMA-119 for ISO 9660. The game's disc is read at run time only
+(user's own copy, never committed). No code copied or translated.
+
+**Sources added for ioman / FILEIO (0.10)**: ps2sdk's open ioman
+(iop/system/ioman: export numbers, device-name parsing, file table,
+errno-style results), iop/fs/fileio and ee/kernel/src/fileio.c (FILEIO
+function numbers, packet layouts, the unaligned-read block and its 16/64
+byte forms), common/include/fileio-common.h and io_common.h; ps2sdk
+kernel.h for GetOsdConfigParam2's arguments; PCSX2's IPU sources only to
+read what its "FMV started" log line means. The update image's module
+names (IOPRP242.IMG directory) were read as data only. No code copied or
+translated.

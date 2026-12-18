@@ -36,6 +36,33 @@
 	IMPORT	CreateThread, 4
 	IMPORT	StartThread, 6
 	IMPORT	DelayThread, 33
+	IMPORT	GetThreadId, 20
+	.word	0, 0
+
+	.align	2
+	.word	0x41E00000, 0
+	.2byte	0x0101, 0
+	.ascii	"sifman\0\0"
+	IMPORT	sceSifCheckInit, 29
+	.word	0, 0
+
+	.align	2
+	.word	0x41E00000, 0
+	.2byte	0x0101, 0
+	.ascii	"sifcmd\0\0"
+	IMPORT	sceSifSendCmd, 12
+	IMPORT	sceSifInitRpc, 14
+	IMPORT	sceSifRegisterRpc, 17
+	IMPORT	sceSifSetRpcQueue, 19
+	IMPORT	sceSifRpcLoop, 22
+	.word	0, 0
+
+	.align	2
+	.word	0x41E00000, 0
+	.2byte	0x0101, 0
+	.ascii	"vblank\0\0"
+	IMPORT	WaitVblankStart, 4
+	IMPORT	RegisterVblankHandler, 8
 	.word	0, 0
 
 	.align	2

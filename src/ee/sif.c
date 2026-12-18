@@ -156,6 +156,20 @@ s32 sys_sif_call(u32 n, ee_frame_t *f, int *handled)
 		if (A(0))
 			*(volatile u32 *)A(0) = osd_config;
 		return 0;
+	case 110: // SetOsdConfigParam2(config, size, offset): extended settings bytes
+	case 111: // GetOsdConfigParam2(config, size, offset)
+	{
+		static u8 osd2[128]; // all zero: no extended settings stored
+		u32 size = A(1), off = A(2);
+		volatile u8 *p = (volatile u8 *)A(0);
+		for (u32 i = 0; p && i < size && off + i < sizeof(osd2); i++) {
+			if (n == 110)
+				osd2[off + i] = p[i];
+			else
+				p[i] = osd2[off + i];
+		}
+		return 0;
+	}
 	case 107: // SifStopDma: stop SIF0 reception (before an IOP reset)
 		REG32(D5_CHCR) = 0;
 		REG32(D5_QWC) = 0;

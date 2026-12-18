@@ -159,3 +159,55 @@ and each library's exports.tab).
 - HIKARI 0.8 (local probe `make BUILD=local/probe PROBE_IRX="..."`):
   SIO2MAN loads, links and starts (resident). PADMAN needs sifman, sifcmd,
   vblank; LIBSD needs sifman; MCMAN needs modload, ioman, secrman, cdvdman.
+
+## On HIKARI BIOS 0.9 (local trace, 2026-12-13)
+
+`caffeinate -dims tests/trace_sh2.sh 100`. In order:
+
+1. LOADFILE loads the game's modules from cdrom0: through the IOP's own
+   disc reads: SIO2MAN 2.05, PADMAN 4.03, MCMAN 2.1b (adds device "mc"),
+   MCSERV 2.0e, LIBSD 3.01, SDRDRV 4.01, SD_CD 0.01, SDSTR 2.05, SOUNDCD
+   (kcet sd drv. 1.00). All start (results 0 or 2 = resident).
+2. SOUNDCD allocates **two 32-bit IOP timers** (timrman AllocHardTimer
+   source 1, 32 bits, prescale 1): with the kernel on timers 4 and 5 only
+   one was free ("set_timer: something wrong"). Since 0.9 the kernel uses
+   timer 5 only.
+3. EE: search IOPSOUNDSOUND.DAT;1 (sector 10885), bind and call the sound
+   server **0x80000701** (functions 0xE620, 0x8000, 0x8010, 0x8160,
+   0x80E0), IOP heap 0x80000003 alloc 32 KiB, bind 0x00000015 (a server
+   of the game's sound driver).
+4. CD S-commands 5 (tray), 0x0C (status), 3 (disc type), 4 (error), 0x22
+   (media mode); disk ready (0x8000059A, N-command 0x0E); search
+   SYSTEM.CNF;1; **sceCdRead into EE memory** (N-command 1, 0x18-byte
+   packet: no decryption word); seek (N-command 5).
+5. Searches the 11 data archives \DATA\*.MGF (BG, DEMO, CHR, BG2, DEMO2,
+   CHR2, ETC, MENU, MOVIE, PIC, SOUND).
+6. **Stops**: binds FILEIO **0x80000001** forever (about 13 times a
+   second). Next: FILEIO server + ioman file calls + cdrom0: device.
+
+Module import tables (from the modules' linking metadata):
+MCMAN: modload 13; ioman 20 21; secrman 4 5 6; cdvdman 51; sio2man 24 25
+26 57 59; thbase 33 35 39. MCSERV: mcman 6-16 21-24 26 36-39 42 45 53;
+sifcmd 14 17 19 22-25; sifman 5 7 8 29. SD_CD: cdvdman 4-17 24 28 37 38
+39 44 75; vblank 6; sifcmd 14 17 19 22. SDSTR: libsd, sd_cd; thbase
+35-39; vblank 4. SOUNDCD: timrman 4 20 22 23; sysmem 4 14; thbase 4 6 20
+24 26 34 39. SDRDRV: sifcmd 14 15 16 17 19 22.
+
+## On HIKARI BIOS 0.10 (local trace, 2026-12-13/14)
+
+- FILEIO: binds 0x80000001 and calls function 0xFF once (4 bytes in/out).
+  Answer -1: the game goes on without FILEIO. Answer "2420": it sends a
+  0x418-byte open packet (unknown, newer protocol) and stops.
+- EE syscall 0x6F GetOsdConfigParam2 is called (now: zeros).
+- Pads: PADMAN 0x80000100/0x80000101, PCSX2 reports "DS2 Config Finished".
+  Memory card: MCSERV 0x80000400 function 0xFE.
+- SD_CD streams sound data with cdvdman sceCdRead (64-sector chunks into
+  IOP memory); the EE reads its archives with N-command reads (1 to 624
+  sectors). GXTOI.BIN is searched later.
+- **Main menu ("NEW GAME / OPTION") reached** in 1 of 4 traced runs at
+  90 s (screenshot local/sh2-main-menu-0.10.png, not in git).
+- Plain build (no tracing), 2 runs of 90 s: brightness set-up screen and
+  main menu. The movie stall below was seen only in trace builds.
+- Other traced runs: movie path (movie archive read at sector ~969227 in 32-sector
+  chunks, PCSX2 "FMV started" then "FMV ended" 0.4 s later), one GS
+  interrupt (INTC 0) only, two movie threads spin, black screen.

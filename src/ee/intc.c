@@ -64,10 +64,67 @@ static void run_chain(s16 id, u32 cause, u32 epc)
 	ee_set_status(status);
 }
 
+#ifdef HB_TRACE_SYSCALLS
+// make TRACE=1: count interrupts per INTC cause / DMAC channel (with and
+// without a registered, enabled handler) and print the counts now and then.
+static u32 n_intc[INTC_CAUSES], n_dmac[DMAC_CHANNELS], n_total;
+
+static int has_enabled(s16 id)
+{
+	for (; id >= 0; id = handlers[id].next)
+		if (handlers[id].enabled)
+			return 1;
+	return 0;
+}
+
+static void trace_counts(void)
+{
+	if (++n_total % 1024)
+		return;
+	sio_puts("[trace] irq counts intc");
+	for (int c = 0; c < INTC_CAUSES; c++) {
+		if (!n_intc[c])
+			continue;
+		sio_putc(' ');
+		sio_puthex((u32)c);
+		sio_putc(has_enabled(intc_head[c]) ? '*' : ':');
+		sio_puthex(n_intc[c]);
+	}
+	sio_puts(" dmac");
+	for (int c = 0; c < DMAC_CHANNELS; c++) {
+		if (!n_dmac[c])
+			continue;
+		sio_putc(' ');
+		sio_puthex((u32)c);
+		sio_putc(has_enabled(dmac_head[c]) ? '*' : ':');
+		sio_puthex(n_dmac[c]);
+	}
+	sio_puts(" (* = handler) GS CSR ");
+	sio_puthex(REG32(0xB2001000u));
+	sio_puts(" VIF1 CHCR ");
+	sio_puthex(REG32(0xB0009000u));
+	sio_puts(" GIF CHCR ");
+	sio_puthex(REG32(0xB000A000u));
+	sio_puts(" IPU CHCR ");
+	sio_puthex(REG32(0xB000B000u));
+	sio_putc(' ');
+	sio_puthex(REG32(0xB000B400u));
+	sio_putc('\n');
+}
+#define COUNT_INTC(c) (n_intc[c]++)
+#define COUNT_DMAC(c) (n_dmac[c]++)
+#else
+#define COUNT_INTC(c) ((void)0)
+#define COUNT_DMAC(c) ((void)0)
+#endif
+
 void intc_dispatch(ee_frame_t *f)
 {
 	if (!initialised)
 		init_chains();
+#ifdef HB_TRACE_SYSCALLS
+	trace_counts();
+#endif
 
 	if (f->cause & CAUSE_IP2) {
 		u32 pending = REG32(I_STAT) & REG32(I_MASK);
@@ -75,6 +132,7 @@ void intc_dispatch(ee_frame_t *f)
 			if (!(pending & (1u << c)))
 				continue;
 			REG32(I_STAT) = 1u << c; // acknowledge first, so new ones latch
+			COUNT_INTC(c);
 			run_chain(intc_head[c], c, f->epc);
 		}
 	}
@@ -85,6 +143,7 @@ void intc_dispatch(ee_frame_t *f)
 			if (!(pending & (1u << ch)))
 				continue;
 			REG32(D_STAT) = 1u << ch;
+			COUNT_DMAC(ch);
 			run_chain(dmac_head[ch], ch, f->epc);
 		}
 	}

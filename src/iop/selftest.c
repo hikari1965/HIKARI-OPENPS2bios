@@ -9,6 +9,10 @@
 #include <hikari/iop_kernel.h>
 #include <hikari/iop_loadcore.h>
 #include <hikari/iop_printf.h>
+#include <hikari/iop_sif.h>
+#include <hikari/iop_hw.h>
+#include <hikari/iop_cdrom.h>
+#include <hikari/iop_cdvdman.h>
 #include <hikari/libc.h>
 
 #define TEST_PRIO 40
@@ -106,6 +110,45 @@ static int vblank_handler(void *arg)
 	return 1;
 }
 
+static volatile int timer_calls;
+
+static unsigned int hw_timer_cb(void *arg)
+{
+	(void)arg;
+	if (++timer_calls == 3) {
+		iSignalSema(sema);
+		return 0; // stop
+	}
+	return 36864; // next compare: 1 ms more
+}
+
+static volatile int once_calls;
+
+static int vblank_once(void *arg)
+{
+	(void)arg;
+	once_calls++;
+	return 0; // removes itself
+}
+
+static volatile int vb_order[4], vb_n;
+
+static int vb_prio_a(void *arg)
+{
+	(void)arg;
+	if (vb_n < 4)
+		vb_order[vb_n++] = 1;
+	return 1;
+}
+
+static int vb_prio_b(void *arg)
+{
+	(void)arg;
+	if (vb_n < 4)
+		vb_order[vb_n++] = 2;
+	return 1;
+}
+
 static void run(void *arg)
 {
 	(void)arg;
@@ -197,15 +240,88 @@ static void run(void *arg)
 	check(counter == 3, "alarm repeated by its return value");
 	check(CancelAlarm(alarm_cb, 0) == KE_NOTFOUND_HANDLER, "finished alarm is gone");
 
-	// VBlank interrupt
+	// VBlank (the vblank library; IRQs 0 and 11 belong to it now)
 	counter = 0;
-	check(RegisterIntrHandler(IOP_IRQ_VBLANK, 1, vblank_handler, 0) == KE_OK, "RegisterIntrHandler(VBlank)");
-	EnableIntr(IOP_IRQ_VBLANK);
+	check(RegisterVblankHandler(0, 100, vblank_handler, 0) == KE_OK, "RegisterVblankHandler(start)");
+	check(RegisterVblankHandler(0, 100, vblank_handler, 0) == KE_FOUND_HANDLER, "RegisterVblankHandler twice refused");
 	WaitSema(sema);
-	int r;
-	DisableIntr(IOP_IRQ_VBLANK, &r);
-	ReleaseIntrHandler(IOP_IRQ_VBLANK);
-	check(counter >= 3, "3 VBlank interrupts woke the test via iSignalSema");
+	check(ReleaseVblankHandler(0, vblank_handler) == KE_OK && counter >= 3, "3 VBlank handler calls woke the test via iSignalSema");
+	check(ReleaseVblankHandler(0, vblank_handler) == KE_NOTFOUND_HANDLER, "ReleaseVblankHandler of a released handler");
+	check(RegisterIntrHandler(IOP_IRQ_VBLANK, 1, vblank_handler, 0) == KE_FOUND_HANDLER, "IRQ 0 owned by the vblank library");
+	RegisterVblankHandler(1, 50, vblank_once, 0);
+	WaitVblankEnd();
+	WaitNonVblank(); // next end of vblank: the handler ran at least once
+	check(once_calls == 1 && ReleaseVblankHandler(1, vblank_once) == KE_NOTFOUND_HANDLER,
+	      "end-of-VBlank handler returning 0 runs once and is removed");
+	vb_n = 0;
+	RegisterVblankHandler(0, 20, vb_prio_b, 0);
+	RegisterVblankHandler(0, 10, vb_prio_a, 0); // lower value runs first
+	WaitVblank();
+	WaitVblank();
+	ReleaseVblankHandler(0, vb_prio_a);
+	ReleaseVblankHandler(0, vb_prio_b);
+	check(vb_n == 4 && vb_order[0] == 1 && vb_order[1] == 2, "VBlank handlers run in priority order");
+	{
+		iop_sys_clock_t a, b;
+		WaitVblank();
+		GetSystemTime(&a);
+		for (int i = 0; i < 6; i++)
+			WaitVblank();
+		GetSystemTime(&b);
+		u32 us = 0, sec = 0;
+		iop_sys_clock_t d = { b.lo - a.lo, 0 };
+		SysClock2USec(&d, &sec, &us);
+		us += sec * 1000000;
+		// 6 fields: 100 ms at 60 Hz, 120 ms at 50 Hz
+		check(us > 85000 && us < 135000, "WaitVblank x6 takes 6 fields");
+	}
+	iop_event_info_t si2;
+	check(GetSystemStatusFlag() > 0 && ReferEventFlagStatus(GetSystemStatusFlag(), &si2) == KE_OK &&
+	          (si2.currBits & SSF_VBLANK),
+	      "system status flag: first VBlank seen (0x200)");
+
+	// SIF libraries
+	check(sceSifCheckInit() == 1, "sceSifCheckInit");
+	check((sceSifGetSMFlag() & (SIF_STAT_SIFINIT | SIF_STAT_CMDINIT)) == (SIF_STAT_SIFINIT | SIF_STAT_CMDINIT),
+	      "sceSifGetSMFlag: SIFINIT and CMDINIT");
+	check(sceSifGetSubAddr() != 0, "sceSifGetSubAddr: our command buffer");
+	check(hb_library_function("sifcmd", 17) == (void *)sceSifRegisterRpc &&
+	          hb_library_function("sifman", 7) == (void *)sceSifSetDma &&
+	          hb_library_function("vblank", 8) == (void *)RegisterVblankHandler,
+	      "libraries sifman, sifcmd, vblank exported");
+
+	// Hardware timers for modules (timrman): a 32-bit timer at 1 ms.
+	timer_calls = 0;
+	int tid = AllocHardTimer(1, 32, 1);
+	check(tid > 0 && SetTimerHandler(tid, 36864, hw_timer_cb, 0) == KE_OK && SetupHardTimer(tid, 1, 0, 1) == KE_OK &&
+	          StartHardTimer(tid) == KE_OK,
+	      "AllocHardTimer / SetTimerHandler / SetupHardTimer / StartHardTimer");
+	WaitSema(sema);
+	DelayThread(5000);
+	check(timer_calls == 3, "module timer handler: 3 calls, stopped by returning 0");
+	int tid2 = AllocHardTimer(1, 32, 1);
+	check(tid2 > 0 && tid2 != tid, "a second 32-bit timer is free (kernel uses only timer 5)");
+
+	// Disc (only with a disc in the drive: DISC=game.iso tests/run_pcsx2.sh)
+	for (int i = 0; i < 200 && cd_disc_type() > 0 && cd_disc_type() < 0x10; i++)
+		DelayThread(100000); // the drive is still detecting the disc
+	if (cd_disc_type() >= 0x10) {
+		static u8 sec[2048] ALIGNED(16);
+		check(cd_read_sectors(16, 1, sec) == 0 && sec[0] == 1 && !memcmp(&sec[1], "CD001", 5),
+		      "disc: sector 16 is an ISO 9660 volume descriptor");
+		cd_lfile_t lf;
+		check(sceCdSearchFile(&lf, "\\SYSTEM.CNF;1") == 1 && lf.size > 10 && lf.size < 2048,
+		      "disc: sceCdSearchFile \\SYSTEM.CNF;1");
+		memset(sec, 0, sizeof(sec));
+		int started = 0;
+		for (int i = 0; i < 500 && !(started = sceCdRead(lf.lsn, 1, sec, 0)); i++)
+			DelayThread(10000); // busy (another reader): retry, as games do
+		check(started == 1 && sceCdSync(0) == 0 && sceCdGetError() == 0 &&
+		          !memcmp(sec, "BOOT2", 5),
+		      "disc: sceCdRead + sceCdSync: SYSTEM.CNF starts with BOOT2");
+	} else {
+		printf("  (no disc, type %x: disc checks skipped)\n", cd_disc_type());
+	}
 
 	DeleteEventFlag(evf);
 	DeleteSema(sema);
@@ -227,6 +343,8 @@ static void run(void *arg)
 	check(add && add(2, 3) == (ours ? 5 : 1005), "module library hikatest: function 4 = add (data + arguments)");
 	DelayThread(20000);
 	check(ticks && ticks() == 5, "module thread: 5 delays counted");
+	int (*vbt)(void) = hb_library_function("hikatest", 6);
+	check(vbt && vbt() > 0, "module VBlank handler runs (vblank import)");
 	check(ours ? QueryTotalFreeMemSize() < free_before : QueryTotalFreeMemSize() == free_before,
 	      "module memory: kept when resident, freed when not");
 	int mr2 = -1;
@@ -242,6 +360,8 @@ static void run(void *arg)
 		int pid = hb_load_start_module(path, 0, 0, &pr);
 		printf("PROBE: %s -> id %d, start result %d\n", path, pid, pr);
 	}
+	DelayThread(100000);
+	hb_rpc_dump();
 #endif
 	if (failures) {
 		iop_puts("IOPTEST: FAIL (");

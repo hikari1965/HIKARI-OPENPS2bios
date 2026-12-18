@@ -306,7 +306,22 @@ static void trace(s32 number, u32 n, const ee_frame_t *f, u32 thread)
 #endif
 	if (traced >= TRACE_LIMIT || n == 117 /* _print: shown anyway */)
 		return;
+
 	u32 key = (u32)number ^ (f->gpr[31].w[0] << 8);
+#ifdef HB_TRACE_NEW
+	key ^= syscall_arg(f, 0) * 0x9E3779B1u; // the first argument counts too
+	{ // TRACE_NEW=1: log each (syscall, caller, first argument) once
+		static u32 seen_keys[2048];
+		static u32 nseen;
+		for (u32 i = 0; i < nseen; i++)
+			if (seen_keys[i] == key)
+				return;
+		if (nseen == 2048)
+			return;
+		seen_keys[nseen++] = key;
+		goto print;
+	}
+#endif
 	for (int i = 0; i < TRACE_RECENT; i++)
 		if (recent[i] == key) {
 			if (++skipped % 256 != 1)
@@ -322,7 +337,21 @@ static void trace(s32 number, u32 n, const ee_frame_t *f, u32 thread)
 		skipped = 0;
 	}
 print:
+#ifdef HB_TRACE_SKIP
+	{ // do not print the first HB_TRACE_SKIP lines (to reach late calls)
+		static u32 seen;
+		if (seen < HB_TRACE_SKIP) {
+			if (++seen == HB_TRACE_SKIP)
+				sio_puts("[trace] skipped lines end here\n");
+			return;
+		}
+	}
+#endif
+#ifndef HB_TRACE_NEW
 	if (++traced == TRACE_LIMIT)
+#else
+	if (0)
+#endif
 		sio_puts("[trace] limit reached, further calls not logged\n");
 	sio_puts("[trace] th");
 	sio_puthex(thread);

@@ -250,6 +250,7 @@ void iop_kswitch(void); // ask the scheduler to run (syscall exception)
 u32 iop_get_gp(void);
 // Call fn(a0, a1) with $gp = gp (module callbacks, src/iop/vectors.S).
 int iop_call_gp(void *fn, u32 a0, u32 a1, u32 gp);
+int iop_call_gp4(void *fn, u32 gp, u32 a0, u32 a1, u32 a2, u32 a3);
 
 void intr_init(void);
 void intr_dispatch(void);

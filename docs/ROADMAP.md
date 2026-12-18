@@ -6,8 +6,8 @@ research report", December 2026). Each phase has a pass test.
 | # | Phase | Contents | Pass test | State |
 |---|---|---|---|---|
 | 1 | Tooling | ROMDIR packer, ROMVER, 4 MiB image, PCSX2 runner, log capture | PCSX2 lists the ROM as a BIOS and boots it | **Done (0.1)** |
-| 2 | Boot to homebrew | EE kernel syscalls (threads, semaphores, interrupts, DMA handlers, SIF), IOP kernel (SYSMEM, LOADCORE, INTRMAN, THBASE), SIF, EELOAD | ps2sdk samples and uLaunchELF run | **In progress (0.8: IOP interrupts, threads, module loader; next: sifman/sifcmd/vblank, IOP disc reads)** |
-| 3 | Boot to disc | CDVDMAN/CDVDFSV, SYSTEM.CNF parsing, LoadExecPS2 with arguments | Games reach the title screen | |
+| 2 | Boot to homebrew | EE kernel syscalls (threads, semaphores, interrupts, DMA handlers, SIF), IOP kernel (SYSMEM, LOADCORE, INTRMAN, THBASE), SIF, EELOAD | ps2sdk samples and uLaunchELF run | **In progress (0.10: ioman + FILEIO; Silent Hill 2 reaches its brightness screen and main menu)** |
+| 3 | Boot to disc | CDVDMAN/CDVDFSV, SYSTEM.CNF parsing, LoadExecPS2 with arguments | Games reach the title screen | Started (0.10: CDVDMAN, CDVDFSV, ioman/FILEIO; SH2 main menu reached when booted as rom0:BOOTELF; SYSTEM.CNF boot not yet) |
 | 4 | IOP reboot done properly | UDNL loads and links the game's own IOPRP modules | Large compatibility jump | |
 | 5 | Playable games | MCMAN/MCSERV, PADMAN/SIO2MAN, NVM language and clock | Play and save in a 20-game test set | |
 | 6 | System menu | Original OSD: memory card manager, clock, language, video | | |
@@ -33,7 +33,13 @@ BIOS with `tests/trace_game.sh`.
    reboot (SifIopReset), then IOP interrupts and threads.
    0.7: RPC servers, CD/DVD start-up, LOADFILE, soft IOP reboot. 0.8: IOP
    interrupts, threads, sysmem, interrupt-driven SIF, IRX loader and
-   built-in libraries; the game's SIO2MAN.IRX runs.
+   built-in libraries; the game's SIO2MAN.IRX runs. 0.9: sifman/sifcmd/
+   sifrpc and vblank libraries, IOP disc reads + ISO 9660, cdvdman,
+   modload/ioman/secrman/timrman pieces, EE CD read/search servers, IOP
+   heap server; all 9 SH2 IOP modules load from the disc and run.
+   0.10: ioman (devices, files, tty and cdrom devices), FILEIO server,
+   GetOsdConfigParam2; Silent Hill 2 reaches its brightness screen and main
+   menu (plain build). Next: input past the menu, then disc boot.
 4. ELF loading: done for rom0: in 0.4 (ExecPS2/LoadExecPS2, SetupThread
    arguments). host: and cdrom0: need the IOP side (step 3).
 5. Differential testing: run the same test ELFs on a retail BIOS you dumped
